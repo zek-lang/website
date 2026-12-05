@@ -126,4 +126,4 @@ case ":$PATH:" in
     say "thêm thư mục thực thi vào PATH (ví dụ trong ~/.zshrc hoặc ~/.bashrc):"
     printf '\n  export PATH="%s/bin:$PATH"\n\n' "$prefix" ;;
 esac
-say "kiểm tra nhanh: zekc --version && keg --help"
+say "kiểm tra nhanh: ZEK_CMD=check ZEK_SELF=\"$prefix/bin/zekc\" ZEK_MODULE_ROOT=. ZEK_ENTRY=src/main.zek zekc < /dev/null && KEG_CMD=check KEG_DIR=. keg < /dev/null"

@@ -100,16 +100,16 @@ Nếu muốn tự dựng trình biên dịch tự host từ mã nguồn:
 ```sh
 git clone https://github.com/zek-lang/zek.git
 cd zek
-./bootstrap.sh
-./build/zekc --version
+./bootstrap.sh < /dev/null
+ZEK_CMD=check ZEK_SELF="$PWD/build/zekc" ZEK_MODULE_ROOT=. ZEK_ENTRY=tests/runner.zek ./build/zekc < /dev/null
 ```
 
 Sau khi có `keg` và `zekc`, khởi tạo dự án đầu tiên:
 
 ```sh
-KEG_CMD=init KEG_DIR=./hello_zek KEG_NAME=hello_zek keg
-KEG_CMD=check KEG_DIR=./hello_zek keg
-KEG_CMD=run KEG_DIR=./hello_zek keg
+KEG_CMD=init KEG_DIR=./hello_zek KEG_NAME=hello_zek keg < /dev/null
+KEG_CMD=check KEG_DIR=./hello_zek keg < /dev/null
+KEG_CMD=run KEG_DIR=./hello_zek keg < /dev/null
 ```
 
 Xem tiếp [The Zek Book](/huong-dan/) hoặc khám phá 6 dự án mẫu tại [github.com/zek-lang/examples](https://github.com/zek-lang/examples).

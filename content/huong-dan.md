@@ -73,6 +73,7 @@ Zek áp dụng **kiểu tĩnh mạnh (*strong static typing*)**, không có chuy
 | `i64` | Số nguyên có dấu 64-bit | `i64(1000000)` | Ép kiểu tường minh `i64(x)` hoặc `i32(x)`. |
 | `u8` | Byte không dấu 8-bit | `u8(255)` | So sánh `==`/`!=` và ép kiểu sang `i32`/`i64`. |
 | `bool` | Giá trị logic | `true`, `false` | Bắt buộc trong điều kiện `if` và `while`. |
+| `f32` / `f64` | Số thực IEEE 754 32/64-bit | `1.5f32`, `3.14f64` | Hỗ trợ đầy đủ trên cả C & LLVM; ép kiểu bão hòa `NaN -> 0`. |
 
 Các kiểu hợp chất giá trị (*compound value types*):
 - **Tuple**: `tuple(10, true, i64(2))` (2 hoặc 3 phần tử), truy xuất bằng `first(...)`, `second(...)`, `third(...)`.
@@ -262,7 +263,7 @@ fn main() -> i32 {
 
 ### 8.2. Giao tiếp C Ngoại lai (`extern "C"`)
 
-Ranh giới `extern "C"` hỗ trợ tập kiểu vô hướng ABI `{i32, i64, bool}` trên cả backend C11 lẫn LLVM IR:
+Ranh giới `extern "C"` được hợp nhất trên cả backend C11 (`emit-c`) lẫn LLVM IR (`emit-ll`), hỗ trợ tập kiểu vô hướng ABI `{i32, i64, u8, bool, f32, f64}` cùng biến liên kết `ZEK_LINK` (tránh đặt tên hàm trùng tiền tố cấm `ae_` hoặc ký hiệu hệ thống):
 
 ```zek
 extern "C" {
@@ -277,14 +278,14 @@ extern "C" fn zek_compute(a: i32, b: i64, flag: bool) -> i64 {
 
 ---
 
-## Chương 9: Đường ống Tối ưu LLVM IR, `wasm32` và DWARF
+## Chương 9: Đường ống Tối ưu LLVM IR, `wasm32` và DWARF v4
 
 Đường ống thuần Zek kết nối trực tiếp: `modules` -> `emit_ir` -> `ssa` -> `pass0` -> `opt (Pass 1–5)` -> `emit_ll` -> `clang`.
 
 - **Pass 0**: Hợp nhất vùng nhớ tại chỗ cho mảng và cấu trúc (`with_at` ghi trực tiếp khi nguồn chết).
 - **Pass 1–5**: Constant Folding, Copy Propagation & DCE, Must-Flow Bounds Check Elimination (BCE), LICM và rút gọn CFG.
 - **Mục tiêu `wasm32-unknown-unknown`**: Đặt `ZEK_TARGET=wasm32` để phát `target triple = "wasm32-unknown-unknown"`, dùng `@llvm.wasm.trap()` thay cho lời gọi POSIX và xuất hàm có `"wasm-export-name"`.
-- **DWARF Debug Info**: Đặt `ZEK_DEBUG_INFO=1` để sinh siêu dữ liệu `!DICompileUnit`, `!DISubprogram`, `!DILocation` cho `lldb`/`gdb`.
+- **DWARF v4 Debug Info**: Đặt `ZEK_DEBUG_INFO=1` để sinh siêu dữ liệu **DWARF v4** (`!DICompileUnit`, `!DISubprogram`, `!DILocation`) cho `lldb`/`gdb`.
 
 ---
 
@@ -294,10 +295,10 @@ extern "C" fn zek_compute(a: i32, b: i64, flag: bool) -> i64 {
 | --- | --- | --- |
 | `std.core.math` / `std.core.str` | `min_`/`clz`/`str_*` | Toán học an toàn biên, UTF-8 RFC 3629, parse/format `i64`. |
 | `std.os.path` / `std.io.fs` | `path_*`, `fs_safe_*` | Chuẩn hóa đường dẫn chống *path traversal*, I/O tệp an toàn. |
-| `std.collections.*` | `hm_*`, `dq_*`, `bm_*` | `HashMap`, `VecDeque`, `BTreeMap` không rò rỉ. |
+| `std.collections.*` | `hm_*`, `hm_new_random`, `dq_*`, `bm_*` | `HashMap`, `hashmap_rand` (SipHash-2-4 với entropy OS), `VecDeque`, `BTreeMap` không rò rỉ. |
 | `std.crypto.sha256` | `sha256_*` | Băm SHA-256 chuẩn FIPS 180-4 thuần Zek. |
 | `std.encoding.json` / `toml` | `json_*`, `toml_*` | Phân tích RFC 8259 & TOML cho `keg`. |
 | `std.log.logger` / `std.cli.args` | `log_*`, `cli_*` | Nhật ký có cấu trúc & bộ phân tích tham số dòng lệnh. |
-| `std.sync.*` / `std.thread` / `std.net.*` | `atomic_*`, `mutex_*`, `tcp_*` | Đa luồng POSIX, `generational handle` 64-bit, TCP & HTTP/1.1. |
+| `std.sync.*` / `std.thread` / `std.net.*` | `atomic_*`, `mutex_*`, `mutex_with_*`, `tcp_*` | Đa luồng POSIX, `MutexGuard` (`std.sync.mutex_guard`), `generational handle` 64-bit, TCP & HTTP/1.1. |
 
-Toàn bộ công cụ (`zekc`, `keg`, `zekup`, `zekfmt`, `zeklint`, `zekdoc`, `zek-lsp`, `zektest`, `zekub`, `zekbench`) đều kiểm thử sạch dưới ASan + UBSan và xác minh trước phát hành qua `release_gate` (Reproducible Build + SBOM `zek-sbom-v1` + Fuzz-Smoke).
+Toàn bộ công cụ (`zekc`, `keg`, `zekup`, `zekfmt`, `zeklint`, `zekdoc`, `zek-lsp`, `zektest`, `zekub`, `zekbench`) đều kiểm thử sạch dưới ASan + UBSan (`44` ca kiểm thử tích hợp thuần Zek, `30/30` ca `zekub`, BSS tĩnh `16 KiB`) và xác minh trước phát hành qua `release_gate` (Reproducible Build + SBOM `zek-sbom-v1` + `15` mẫu Fuzz-Smoke).

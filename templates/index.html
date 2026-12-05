@@ -67,7 +67,7 @@ fn main() -> i32 {
 
       <p class="cmd-strip">
         <span style="color:#94a3b8;">$</span>
-        <span>keg check &amp;&amp; keg run</span>
+        <span>KEG_CMD=check KEG_DIR=. keg &amp;&amp; KEG_CMD=run KEG_DIR=. keg</span>
         <span class="cmd-ok">exit 0 · 0 leaks (ASan+UBSan)</span>
       </p>
     </div>
@@ -95,16 +95,16 @@ fn main() -> i32 {
         <p>Đơn hình hóa tĩnh (*static monomorphization*) không chi phí bảng ảo, kết hợp đối tượng phân phối động <code>dyn Trait</code> (<code>dyn_box</code>, <code>as dyn</code>) khi cần đa hình thời điểm chạy.</p>
       </article>
       <article class="card">
-        <h3>LLVM IR &amp; WebAssembly</h3>
-        <p>Đường ống SSA + Pass 0–5 tối ưu cục bộ phát LLVM IR chuẩn (<code>zekc emit-ll</code>), hỗ trợ LTO (<code>thin</code>/<code>full</code>), DWARF v5 và mục tiêu <code>wasm32-unknown-unknown</code>.</p>
+        <h3>LLVM IR, f32/f64 &amp; C FFI</h3>
+        <p>Đường ống SSA + Pass 0–5 phát LLVM IR chuẩn (<code>zekc emit-ll</code>), hỗ trợ LTO (<code>thin</code>/<code>full</code>), DWARF v4, <code>wasm32</code>, số thực IEEE 754 <code>f32</code>/<code>f64</code> (bão hòa <code>NaN -&gt; 0</code>) và hợp nhất <code>extern "C"</code> (<code>{i32, i64, u8, bool, f32, f64}</code>) + <code>ZEK_LINK</code> trên cả C &amp; LLVM.</p>
       </article>
       <article class="card">
         <h3>Tự biên dịch 100% thuần Zek</h3>
-        <p>Trình biên dịch tự host viết bằng Zek thuần đạt điểm bất động bootstrap <code>stage2.c == stage3.c</code> khớp từng byte SHA-256, không phụ thuộc trình thông dịch ngoài.</p>
+        <p>Trình biên dịch tự host viết bằng Zek thuần đạt điểm bất động bootstrap <code>stage2.c == stage3.c</code> khớp từng byte SHA-256, BSS tĩnh chỉ <code>16 KiB</code>, vượt qua 44/44 ca kiểm thử thuần Zek và 15 mẫu fuzz-smoke.</p>
       </article>
       <article class="card">
         <h3>Kiểm định UB kiểu Miri</h3>
-        <p>Công cụ <code>zekub</code> kiểm chứng 22/22 ca chuẩn gồm từ chối compile-time, bẫy OOB/số học mã <code>125</code>, kiểm tra ASan/UBSan/LSan và bẫy <code>@llvm.trap</code> ở tầng LLVM.</p>
+        <p>Công cụ <code>zekub</code> kiểm chứng 30/30 ca chuẩn (12 compile-reject, 8 bẫy runtime mã <code>125</code>, 10 ASan/UBSan sạch), kiểm tra LSan và bẫy <code>@llvm.trap</code> ở tầng LLVM.</p>
       </article>
     </div>
   </div>
@@ -126,7 +126,7 @@ fn main() -> i32 {
       <div class="tool-card"><div class="tool-name">zekdoc</div><p>Trích xuất bình luận <code>///</code> sinh tài liệu Markdown/HTML và chạy doc-test tự động.</p></div>
       <div class="tool-card"><div class="tool-name">zek-lsp</div><p>Máy chủ Language Server Protocol (JSON-RPC 2.0) cho IDE: chẩn đoán, hover, ký hiệu.</p></div>
       <div class="tool-card"><div class="tool-name">zektest</div><p>Trình chạy kiểm thử song song có giới hạn thời gian từng ca và xuất báo cáo JSON.</p></div>
-      <div class="tool-card"><div class="tool-name">zekub</div><p>Kiểm định UB/Soundness 22 ca (compile-reject, runtime traps, ASan/UBSan + đối chứng).</p></div>
+      <div class="tool-card"><div class="tool-name">zekub</div><p>Kiểm định UB/Soundness 30 ca (12 compile-reject, 8 runtime traps, 10 ASan/UBSan sạch + đối chứng).</p></div>
       <div class="tool-card"><div class="tool-name">zekbench</div><p>Đo hiệu năng độ phân giải nano giây đối chiếu C11, LLVM IR và baseline <code>rustc -O3</code>.</p></div>
     </div>
   </div>
@@ -135,120 +135,57 @@ fn main() -> i32 {
 <section id="benchmark" class="section">
   <div class="container">
     <div class="section-head">
-      <p class="eyebrow">Số liệu thực đo v{{version}}</p>
-      <h2>Benchmark Đa Backend (C11, LLVM IR &amp; <code>rustc -O3</code>)</h2>
-      <p>Đo trên Darwin 27.2.0 (arm64), Apple Clang 21.0.0, <code>rustc 1.100.0</code> với <code>warmup = 3</code>, <code>iterations = 15</code>. Kết quả trình bày trung thực cả điểm mạnh lẫn khoảng cách tối ưu.</p>
+      <p class="eyebrow">Số liệu thực đo sau 71a018e</p>
+      <h2>Benchmark Thực tế: Zek vs <code>rustc -O3</code></h2>
+      <p>Đo trên Darwin 27.2.0 (arm64), Apple Clang 21.0.0 và <code>rustc 1.100.0 -C opt-level=3</code> sau mốc tối ưu <code>71a018e</code>. Kết quả trình bày trung thực cả tác vụ ngang/nhỉnh hơn <code>rustc -O3</code> lẫn khoảng cách tối ưu tiếp theo.</p>
     </div>
 
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>Kernel kiểm chuẩn</th>
-            <th>Cấu hình Backend</th>
-            <th class="num">Exit Code</th>
-            <th class="num">Min (ms)</th>
-            <th class="num">Median (ms)</th>
-            <th class="num">Mean (ms)</th>
-            <th class="num">Throughput (ops/s)</th>
+            <th>Tác vụ kiểm chuẩn</th>
+            <th class="num">Zek (sau 71a018e)</th>
+            <th class="num">Rust (<code>rustc -O3</code>)</th>
+            <th>Đối chiếu &amp; Trạng thái</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><code>cpu_sieve_fib_kernel</code> (20M ops)</td>
-            <td><span class="badge-zek">Zek C -O2</span></td>
-            <td class="num">30</td>
-            <td class="num">119.526</td>
-            <td class="num"><strong>120.575</strong></td>
-            <td class="num">120.564</td>
-            <td class="num">165,871,863</td>
+            <td><strong>CPU modulo</strong> (vòng lặp số học chia dư)</td>
+            <td class="num"><strong>58.99 ms</strong></td>
+            <td class="num">59.00 ms</td>
+            <td><span class="badge-zek">Ngang bằng <code>rustc -O3</code> (~1.00x)</span></td>
           </tr>
           <tr>
-            <td><code>cpu_sieve_fib_kernel</code> (20M ops)</td>
-            <td><span class="badge-zek">Zek C -O3</span></td>
-            <td class="num">30</td>
-            <td class="num">119.280</td>
-            <td class="num"><strong>120.089</strong></td>
-            <td class="num">122.182</td>
-            <td class="num">166,543,147</td>
+            <td><strong><code>Lanes8</code></strong> (cập nhật 8 làn <code>i64</code>)</td>
+            <td class="num"><strong>18.24 ms</strong></td>
+            <td class="num">18.49 ms</td>
+            <td><span class="badge-zek">Nhanh hơn nhẹ <code>rustc -O3</code> (~0.99x)</span></td>
           </tr>
           <tr>
-            <td><code>cpu_sieve_fib_kernel</code> (20M ops)</td>
-            <td><span class="badge-zek">Zek LLVM (emit-ll + clang -O2)</span></td>
-            <td class="num">30</td>
-            <td class="num">119.587</td>
-            <td class="num"><strong>121.529</strong></td>
-            <td class="num">122.419</td>
-            <td class="num">164,569,773</td>
+            <td><strong>Mảng cố định</strong> (<code>[T; N]</code>)</td>
+            <td class="num"><strong>3.91 ms</strong></td>
+            <td class="num">3.90 ms</td>
+            <td><span class="badge-zek">Ngang bằng <code>rustc -O3</code> (~1.00x)</span></td>
           </tr>
           <tr>
-            <td><code>cpu_sieve_fib_kernel</code> (20M ops)</td>
-            <td><span class="badge-zek">Zek LLVM (emit-ll + clang -O3)</span></td>
-            <td class="num">30</td>
-            <td class="num">119.160</td>
-            <td class="num"><strong>120.398</strong></td>
-            <td class="num">121.122</td>
-            <td class="num">166,115,716</td>
+            <td><strong><code>AtomicI64</code></strong> (lock-free C11 atomics)</td>
+            <td class="num"><strong>3.15 ms</strong></td>
+            <td class="num">3.14 ms</td>
+            <td><span class="badge-zek">Ngang bằng <code>rustc -O3</code> (~1.00x)</span></td>
           </tr>
           <tr>
-            <td><code>cpu_sieve_fib_kernel</code> (20M ops)</td>
-            <td><span class="badge-ref">Rust rustc -C opt-level=3</span></td>
-            <td class="num">30</td>
-            <td class="num">68.051</td>
-            <td class="num"><strong>68.767</strong></td>
-            <td class="num">69.436</td>
-            <td class="num">290,838,405</td>
-          </tr>
-          <tr>
-            <td><code>buffer_scan_kernel</code> (40M ops)</td>
-            <td><span class="badge-zek">Zek C -O2</span></td>
-            <td class="num">58</td>
-            <td class="num">73.621</td>
-            <td class="num"><strong>75.011</strong></td>
-            <td class="num">75.107</td>
-            <td class="num">533,255,122</td>
-          </tr>
-          <tr>
-            <td><code>buffer_scan_kernel</code> (40M ops)</td>
-            <td><span class="badge-zek">Zek C -O3</span></td>
-            <td class="num">58</td>
-            <td class="num">73.338</td>
-            <td class="num"><strong>74.413</strong></td>
-            <td class="num">74.397</td>
-            <td class="num">537,540,483</td>
-          </tr>
-          <tr>
-            <td><code>buffer_scan_kernel</code> (40M ops)</td>
-            <td><span class="badge-zek">Zek LLVM (emit-ll + clang -O2)</span></td>
-            <td class="num">58</td>
-            <td class="num">73.636</td>
-            <td class="num"><strong>74.159</strong></td>
-            <td class="num">74.226</td>
-            <td class="num">539,381,598</td>
-          </tr>
-          <tr>
-            <td><code>buffer_scan_kernel</code> (40M ops)</td>
-            <td><span class="badge-zek">Zek LLVM (emit-ll + clang -O3)</span></td>
-            <td class="num">58</td>
-            <td class="num">72.936</td>
-            <td class="num"><strong>74.080</strong></td>
-            <td class="num">74.001</td>
-            <td class="num">539,956,803</td>
-          </tr>
-          <tr>
-            <td><code>buffer_scan_kernel</code> (40M ops)</td>
-            <td><span class="badge-ref">Rust rustc -C opt-level=3</span></td>
-            <td class="num">58</td>
-            <td class="num">23.331</td>
-            <td class="num"><strong>24.447</strong></td>
-            <td class="num">24.673</td>
-            <td class="num">1,636,200,945</td>
+            <td><strong><code>Vec&lt;i32&gt;</code></strong> (mảng động heap)</td>
+            <td class="num"><strong>2.03 ms</strong></td>
+            <td class="num">0.78 ms</td>
+            <td><span class="badge-ref">2.62x · Lộ trình Opt-5 / Opt-7</span></td>
           </tr>
         </tbody>
       </table>
     </div>
     <p style="margin:14px 0 0; font-size:14.5px; color:#475569; text-align:center;">
-      Zek C và Zek LLVM đạt hiệu năng tương đương nhau (~120 ms và ~74 ms); khoảng cách với <code>rustc -O3</code> đến từ kiểm tra rào bẫy chia-0/tràn ở mỗi bước lặp. Xem phân tích đầy đủ và 4 tác vụ nội tiến trình (<code>cpu_sieve_fib</code>, <code>buffer_scan</code>, <code>hashmap_churn</code>, <code>json_sha256</code>) tại <a href="lo-trinh/#benchmark">Lộ trình &amp; Benchmark</a>.
+      Các tác vụ CPU modulo, <code>Lanes8</code>, mảng cố định và <code>AtomicI64</code> đã ngang bằng <code>rustc -O3</code>; <code>Vec&lt;i32&gt;</code> (<code>2.03 ms</code> vs <code>0.78 ms</code>, <code>2.62x</code>) nằm trong kế hoạch tối ưu <strong>Opt-5 / Opt-7</strong>. Xem chi tiết tại <a href="lo-trinh/#benchmark">Lộ trình &amp; Benchmark</a>.
     </p>
   </div>
 </section>
@@ -336,8 +273,8 @@ curl -fsSL https://zek-lang.org/install.sh | sh -s -- --uninstall</code></pre>
             </div>
             <pre><code>git clone https://github.com/zek-lang/zek.git
 cd zek
-./bootstrap.sh
-./build/zekc --version
+./bootstrap.sh &lt; /dev/null
+ZEK_CMD=check ZEK_SELF="$PWD/build/zekc" ZEK_MODULE_ROOT=. ZEK_ENTRY=tests/runner.zek ./build/zekc &lt; /dev/null
 git clone https://github.com/zek-lang/examples.git</code></pre>
           </div>
         </div>
@@ -379,7 +316,7 @@ git clone https://github.com/zek-lang/examples.git</code></pre>
       </a>
       <a class="card" style="text-decoration:none; color:inherit;" href="lo-trinh/">
         <h3>Lộ trình G1–G6 &amp; Benchmark</h3>
-        <p>Trạng thái nghiệm thu 6 cổng G1–G6, ma trận kiểm định UB 22/22 của <code>zekub</code> và số liệu thực đo <code>zekbench</code>.</p>
+        <p>Trạng thái nghiệm thu 6 cổng G1–G6, 44 ca kiểm thử, ma trận kiểm định UB 30/30 của <code>zekub</code>, 15 mẫu fuzz-smoke và số liệu thực đo <code>zekbench</code>.</p>
       </a>
       <a class="card" style="text-decoration:none; color:inherit;" href="https://github.com/zek-lang/examples">
         <h3>6 Dự án Mẫu Chuẩn Keg</h3>

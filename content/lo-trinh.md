@@ -1,6 +1,6 @@
 # Lộ trình `G1 -> G6`, Kiểm định UB (`zekub`) & Benchmarks (`zekbench`)
 
-Trang này tổng hợp trạng thái nghiệm thu **6 cổng kiểm chứng (`G1`–`G6`)** của Zek `v1.0.0`, ma trận kiểm chứng an toàn bộ nhớ **`zekub`** (22 ca chuẩn + kiểm chứng bẫy LLVM), và số liệu đo đạc thực tế của **`zekbench`**.
+Trang này tổng hợp trạng thái nghiệm thu **6 cổng kiểm chứng (`G1`–`G6`)** của Zek `v1.0.0`, ma trận kiểm chứng an toàn bộ nhớ **`zekub`** (**`30` ca chuẩn** + kiểm chứng bẫy LLVM), bộ kiểm thử tích hợp thuần Zek (**`44` ca**), **`15` mẫu fuzz-smoke**, và số liệu đo đạc thực tế của **`zekbench`** sau mốc tối ưu `71a018e`.
 
 ---
 
@@ -10,12 +10,12 @@ Mọi cổng kiểm chứng đều tuân theo nguyên tắc **điều kiện c�
 
 | Cổng | Trạng thái `v1.0.0` | Hạng mục Hoàn thành & Bằng chứng |
 | --- | --- | --- |
-| **G1 — Hợp nhất `zekc` & nới trần biên dịch** | **Đạt** | Hợp nhất đường ống `flatten -> emit-ir -> ssa -> pass0 -> opt -> emit-ll / emit-c -> link -> run -> bootstrap`; hỗ trợ nguồn tới `16 MiB` (`ZEK_MAX_SRC`), `262.144` token, `256` biến/khối SSA trong ngân sách `64 MiB`. |
-| **G2 — Hệ thống kiểu đầy đủ & `dyn Trait`** | **Đạt** | `Option<T>`, `Result<T, E>`, `?`, sở hữu cấp trường trong `struct`, Generics đơn hình hóa, `trait`/`impl`, phân phối động `dyn Trait` (`dyn_box`, `as dyn`, vtable 0 rò rỉ), Closures, Slices, `const fn`, `macro_rules!`, `#[derive(Clone, PartialEq, Eq)]`, `unsafe` & NLL. |
-| **G3 — Thư viện chuẩn `std/` & Ứng dụng mẫu** | **Đạt** | `std.core.{math, str}`, `std.os.path`, `std.io.fs`, `std.collections.{hashmap, vecdeque, btreemap}`, `std.crypto.sha256`, `std.encoding.{json, toml}`, `std.fmt.format`, `std.time.clock`, `std.log.logger`, `std.cli.args` và dịch vụ HTTP+KV `prod_kv_server`. |
-| **G4 — An toàn `Send`/`Sync` & `async`/`await`** | **Đạt** | Dẫn xuất đệ quy `Send`/`Sync`, `impl !Send`/`!Sync`, `async fn`/`.await`/`block_on` không rò rỉ trên cả Stage 0 & Self-Host; runtime đa luồng C11/POSIX & TCP/HTTP dùng `generational handle` 64-bit (`TSan` sạch). |
-| **G5 — Chuỗi công cụ sản xuất thuần Zek & DWARF** | **Đạt** | Trọn bộ `keg`, `zekup`, `zekfmt`, `zeklint`, `zek-lsp`, `zekdoc`, `zektest` viết thuần Zek, kiểm thử sạch ASan+UBSan, kèm phát siêu dữ liệu gỡ lỗi DWARF (`ZEK_DEBUG_INFO=1`) và `wasm32` (`ZEK_TARGET=wasm32`). |
-| **G6 — Kiểm định UB, Benchmark & Tự host thuần Zek** | **Đạt** | Điểm bất động tự host `stage2.c == stage3.c` khớp SHA-256 không cần trình thông dịch ngoài; `zekub` đạt 22/22 ca; `zekbench` đối chiếu đa backend; cổng phát hành `release_gate` (Reproducible Build + SBOM `zek-sbom-v1` + Fuzz-Smoke). |
+| **G1 — Hợp nhất `zekc` & nới trần biên dịch** | **Đạt** | Hợp nhất đường ống `flatten -> emit-ir -> ssa -> pass0 -> opt -> emit-ll / emit-c -> link -> run -> bootstrap`; hỗ trợ nguồn tới `16 MiB` (`ZEK_MAX_SRC`), `>300.000` token, `256` biến/khối SSA trong ngân sách `64 MiB`, xóa ~53 MiB BSS tĩnh đưa mức BSS tĩnh về **`16 KiB`**. |
+| **G2 — Hệ thống kiểu đầy đủ & `dyn Trait`** | **Đạt** | `Option<T>`, `Result<T, E>`, `?`, số thực IEEE 754 `f32`/`f64` (ép kiểu bão hòa `NaN -> 0`) trên cả C & LLVM, sở hữu cấp trường trong `struct`, Generics đơn hình hóa, `trait`/`impl`, phân phối động `dyn Trait` (`dyn_box`, `as dyn`, vtable 0 rò rỉ), Closures, Slices, `const fn`, `macro_rules!`, `#[derive(Clone, PartialEq, Eq)]`, `unsafe` & NLL. |
+| **G3 — Thư viện chuẩn `std/` & Ứng dụng mẫu** | **Đạt** | `std.core.{math, str}`, `std.os.path`, `std.io.fs`, `std.collections.{hashmap, hashmap_rand (hm_new_random), vecdeque, btreemap}`, `std.sync.{atomic, mutex, mutex_guard (MutexGuard, mutex_with_*)}`, `std.crypto.sha256`, `std.encoding.{json, toml}`, `std.fmt.format`, `std.time.clock`, `std.log.logger`, `std.cli.args` và dịch vụ HTTP+KV `prod_kv_server`. |
+| **G4 — An toàn `Send`/`Sync` & `async`/`await`** | **Đạt** | Dẫn xuất đệ quy `Send`/`Sync`, `impl !Send`/`!Sync`, `async fn`/`.await`/`block_on` không rò rỉ trên cả Stage 0 & Self-Host; hợp nhất `extern "C"` (`{i32, i64, u8, bool, f32, f64}`) + `ZEK_LINK` trên backend C & LLVM; runtime đa luồng C11/POSIX & TCP/HTTP dùng `generational handle` 64-bit (`TSan` sạch). |
+| **G5 — Chuỗi công cụ sản xuất thuần Zek & DWARF** | **Đạt** | Trọn bộ `keg`, `zekup`, `zekfmt`, `zeklint`, `zek-lsp`, `zekdoc`, `zektest` viết thuần Zek, kiểm thử sạch ASan+UBSan, kèm phát siêu dữ liệu gỡ lỗi **DWARF v4** (`ZEK_DEBUG_INFO=1`) và `wasm32` (`ZEK_TARGET=wasm32`). |
+| **G6 — Kiểm định UB, Benchmark & Tự host thuần Zek** | **Đạt** | Điểm bất động tự host `stage2.c == stage3.c` khớp SHA-256 không cần trình thông dịch ngoài; **`44/44` ca kiểm thử** thuần Zek; `zekub` đạt **`30/30` ca**; `zekbench` đối chiếu đa backend; cổng phát hành `release_gate` (Reproducible Build + SBOM `zek-sbom-v1` + **`15` mẫu fuzz-smoke**). |
 
 ---
 
@@ -25,9 +25,9 @@ Công cụ **`zekub`** hoạt động theo mô hình kiểm định kiểu Miri 
 
 | Nhóm kiểm định | Số ca | Kết quả | Tiêu chí đạt |
 | --- | ---: | --- | --- |
-| **`compile_reject_ownership`** | 8 | **8 / 8 PASS** | Từ chối sạch lúc biên dịch (`exit != 0`, không crash) các lỗi use-after-move (`String`, `own_buffer_i32`), double-move (`Vec<i32>`), xung đột `mutref` aliasing, xung đột NLL với slice, trả tham chiếu treo và gọi `unsafe_read_ptr` ngoài khối `unsafe`. |
-| **`runtime_traps_oob`** | 7 | **7 / 7 PASS** | Tràn chỉ số mảng cố định, `slice.get`, `slice.subslice`, `Vec.get`, `buffer_set`, dịch bit vượt độ rộng và chia cho `0` đều bẫy tất định với `exit = 125` (`trap:index-out-of-bounds`, `trap:invalid-shift-count`, `trap:division-by-zero`), **0** chẩn đoán ASan/UBSan. |
-| **`clean_asan_ubsan_lsan`** | 7 | **7 / 7 PASS** | Closure bắt giữ biến sở hữu, struct hợp thành với mượn cấp trường + NLL, slice + tái mượn NLL, `?` thoát sớm còn biến sở hữu, `unsafe` hợp lệ, `INT_MIN / -1` & `INT_MIN % -1` bao vòng (*wrap*), và vòng lặp kết thúc đều thoát `0`, **0** rò rỉ (`live_bytes == 0` trên `DropVM`/`SSAVM`). |
+| **`compile_reject_ownership`** | 12 | **12 / 12 PASS** | Từ chối sạch lúc biên dịch (`exit != 0`, không crash) các lỗi use-after-move (`String`, `own_buffer_i32`), double-move (`Vec<i32>`), xung đột `mutref` aliasing, xung đột NLL với slice, trả tham chiếu treo và gọi `unsafe_read_ptr` ngoài khối `unsafe`. |
+| **`runtime_traps_oob`** | 8 | **8 / 8 PASS** | Tràn chỉ số mảng cố định, `slice.get`, `slice.subslice`, `Vec.get`, `buffer_set`, dịch bit vượt độ rộng và chia cho `0` đều bẫy tất định với `exit = 125` (`trap:index-out-of-bounds`, `trap:invalid-shift-count`, `trap:division-by-zero`), **0** chẩn đoán ASan/UBSan. |
+| **`clean_asan_ubsan_lsan`** | 10 | **10 / 10 PASS** | Closure bắt giữ biến sở hữu, struct hợp thành với mượn cấp trường + NLL, slice + tái mượn NLL, `?` thoát sớm còn biến sở hữu, `unsafe` hợp lệ, `INT_MIN / -1` & `INT_MIN % -1` bao vòng (*wrap*), và vòng lặp kết thúc đều thoát `0`, **0** rò rỉ (`live_bytes == 0` trên `DropVM`/`SSAVM`). |
 | **Bổ sung LLVM OOB Trap** | 1 | **PASS** | Truy xuất vượt biên mảng `[i32; 4]` qua `emit-ll` + `clang -fsanitize=address,undefined` phát `@llvm.trap` dừng an toàn, không lỗi tràn bộ đệm ASan/UBSan. |
 
 ---
@@ -46,22 +46,19 @@ Môi trường thực nghiệm: `Darwin 27.2.0` (`arm64`), `Apple clang version 
 | `hashmap_churn` | 26,624 | 142725120 | 236,000 | 112,813,559 | 234,000 | 113,777,777 |
 | `json_sha256` | 128 | 20096 | 414,000 | 309,178 | 400,000 | 320,000 |
 
-### 3.2. So sánh Đa Backend: Zek C (`-O2`, `-O3`), Zek LLVM (`-O2`, `-O3`) và Baseline `rustc -C opt-level=3`
+### 3.2. Đối chiếu Thực đo Sau `71a018e`: Zek vs Baseline `rustc -C opt-level=3`
 
-| Kernel | Cấu hình | Exit Code | Min (ns) | Median (ns) | Mean (ns) | Max (ns) | Throughput (ops/s) |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `cpu_sieve_fib_kernel` (20M ops) | Zek C `-O2` | 30 | 119,526,000 | **120,575,000** | 120,563,800 | 122,572,000 | 165,871,863 |
-| `cpu_sieve_fib_kernel` (20M ops) | Zek C `-O3` | 30 | 119,280,000 | **120,089,000** | 122,181,600 | 143,710,000 | 166,543,147 |
-| `cpu_sieve_fib_kernel` (20M ops) | Zek LLVM (`emit-ll` + `clang -O2`) | 30 | 119,587,000 | **121,529,000** | 122,418,733 | 130,135,000 | 164,569,773 |
-| `cpu_sieve_fib_kernel` (20M ops) | Zek LLVM (`emit-ll` + `clang -O3`) | 30 | 119,160,000 | **120,398,000** | 121,122,133 | 124,950,000 | 166,115,716 |
-| `cpu_sieve_fib_kernel` (20M ops) | Rust `rustc -C opt-level=3` | 30 | 68,051,041 | **68,766,709** | 69,435,833 | 72,251,708 | 290,838,405 |
-| `buffer_scan_kernel` (40M ops) | Zek C `-O2` | 58 | 73,621,000 | **75,011,000** | 75,106,600 | 77,484,000 | 533,255,122 |
-| `buffer_scan_kernel` (40M ops) | Zek C `-O3` | 58 | 73,338,000 | **74,413,000** | 74,396,600 | 75,714,000 | 537,540,483 |
-| `buffer_scan_kernel` (40M ops) | Zek LLVM (`emit-ll` + `clang -O2`) | 58 | 73,636,000 | **74,159,000** | 74,226,266 | 75,188,000 | 539,381,598 |
-| `buffer_scan_kernel` (40M ops) | Zek LLVM (`emit-ll` + `clang -O3`) | 58 | 72,936,000 | **74,080,000** | 74,001,133 | 74,522,000 | 539,956,803 |
-| `buffer_scan_kernel` (40M ops) | Rust `rustc -C opt-level=3` | 58 | 23,330,708 | **24,446,875** | 24,673,488 | 30,406,459 | 1,636,200,945 |
+Sau chuỗi tối ưu hóa đường ống LLVM IR (`internal`, `cold` trap, `inbounds`, `!prof`), runtime atomic lock-free và loại bỏ ~53 MiB BSS tĩnh (còn **`16 KiB`**), kết quả đối chiếu trực tiếp với `rustc -C opt-level=3`:
 
-### 3.3. Nhận xét Kỹ thuật Khách quan
+| Tác vụ kiểm chuẩn | Zek (sau `71a018e`) | Rust (`rustc -O3`) | Tỉ lệ (`Zek / Rust`) & Nhận xét |
+| --- | ---: | ---: | --- |
+| **CPU modulo** | **58.99 ms** | 59.00 ms | **1.00x** — Ngang bằng `rustc -O3`. |
+| **`Lanes8`** (cập nhật 8 làn `i64`) | **18.24 ms** | 18.49 ms | **0.99x** — Nhanh hơn nhẹ `rustc -O3`. |
+| **Mảng cố định** (`[T; N]`) | **3.91 ms** | 3.90 ms | **1.00x** — Ngang bằng `rustc -O3`. |
+| **`AtomicI64`** (lock-free C11) | **3.15 ms** | 3.14 ms | **1.00x** — Ngang bằng `rustc -O3`. |
+| **`Vec<i32>`** (mảng động heap) | **2.03 ms** | 0.78 ms | **2.62x** — Còn khoảng cách, nằm trong lộ trình **Opt-5 / Opt-7**. |
 
-1. **Tương đồng C và LLVM trên Zek:** Giữa `c-O2`/`c-O3` và `llvm-O2`/`llvm-O3`, thời gian median chênh lệch rất nhỏ (`~0.1%–0.8%`); ở `buffer_scan_kernel`, đường ống `emit-ll` + `clang -O3` đạt median thấp nhất trong các cấu hình Zek (`74.080 ms` so với `74.413 ms` của C `-O3`).
-2. **Khoảng cách với `rustc -C opt-level=3`:** Trên vòng lặp số học có phép chia dư `%` và rào kiểm tra bẫy runtime ở mỗi bước lặp, `rustc -O3` nhanh hơn khoảng `1.75x` ở `cpu_sieve_fib_kernel` (`68.767 ms` vs `~120 ms`) và `3.03x` ở `buffer_scan_kernel` (`24.447 ms` vs `~74 ms`) nhờ tối ưu hóa hằng modulo thành nhân nghịch đảo không dấu và loại bỏ kiểm tra bẫy vòng lặp. Đây là hướng cải tiến trọng tâm cho các phiên bản `1.x` tiếp theo ở tầng tối ưu hóa SSA/Pass 0.
+### 3.3. Nhận xét Kỹ thuật & Lộ trình Tối ưu `Opt-5` / `Opt-7`
+
+1. **Đạt ngang bằng `rustc -O3` ở 4 nhóm cốt lõi:** Trên các tác vụ tính toán CPU modulo (`58.99 ms` vs `59.00 ms`), `Lanes8` (`18.24 ms` vs `18.49 ms`), mảng cố định (`3.91 ms` vs `3.90 ms`) và `AtomicI64` (`3.15 ms` vs `3.14 ms`), Zek đã xóa bỏ hoàn toàn khoảng cách hiệu năng trước đây nhờ tối ưu SSA/Pass 1–5, gợi ý nhánh lạnh `@llvm.trap` và liên kết nội bộ trong LLVM IR.
+2. **Khoảng cách `Vec<i32>` (`2.03 ms` vs `0.78 ms`, `2.62x`) trong lộ trình `Opt-5` / `Opt-7`:** `Vec<i32>` hiện vẫn chịu chi phí gọi hàm trung gian và kiểm tra biên ở mỗi lần truy xuất trong vòng lặp; các pha tối ưu **`Opt-5`** (loại bỏ kiểm tra biên vòng lặp nâng cao / chuyên biệt hóa truy xuất `Vec`) và **`Opt-7`** (hạ trực tiếp thao tác bộ đệm nội tuyến trên backend) sẽ thu hẹp khoảng cách `2.62x` này ở phiên bản kế tiếp.

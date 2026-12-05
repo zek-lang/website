@@ -9,7 +9,7 @@ Tài liệu này là **Đặc tả Ngôn ngữ Chính thức (*Official Language
 - **Bảng mã nguồn:** Mọi tệp nguồn Zek (`.zek`) phải mã hóa theo chuẩn **UTF-8 (RFC 3629)**. Byte không hợp lệ UTF-8 hoặc ký tự điều khiển trần trong chuỗi bị từ chối ở giai đoạn tách từ (*lexing*).
 - **Chú thích:** `// ...` cho chú thích dòng thường; `/// ...` cho bình luận tài liệu (*doc-comment*) trích xuất bởi `zekdoc` (hỗ trợ khối ```` ```zek ... ``` ```` chạy doc-test).
 - **Định danh (*Identifiers*):** Chuỗi ASCII khớp `[A-Za-z_][A-Za-z_0-9]*`. `_` đơn lẻ dùng làm mẫu đại diện trong `match`.
-- **Tên FFI `extern "C"` dành riêng:** Cấm đặt trùng `main`, `_start`, `start`, `exit`, `_exit`, `write`, `ExitProcess`, `WriteFile`, `GetStdHandle`, và mọi ký hiệu bắt đầu bằng `zek_`.
+- **Tên FFI `extern "C"` dành riêng:** Cấm đặt trùng `main`, `_start`, `start`, `exit`, `_exit`, `write`, `ExitProcess`, `WriteFile`, `GetStdHandle`, và mọi ký hiệu bắt đầu bằng `ae_`.
 - **Hằng số:** Hằng số nguyên không âm `0..2147483647` mang kiểu mặc định `i32`; kiểu `i64`/`u8` dùng ép kiểu tường minh `i64(...)`, `u8(...)`. Hằng chuỗi `"..."` dùng trong `String::from("...")` và `bytes("...")`.
 
 | Thành phần | Giới hạn thực tế | Ghi chú / Cấu hình |
@@ -34,9 +34,11 @@ Zek là ngôn ngữ **kiểu tĩnh mạnh (*strong static typing*)** và không 
 | `i64` | Số nguyên có dấu 64-bit bù hai | Ép kiểu tường minh `i64(expr)` / `i32(expr)`. |
 | `u8` | Số nguyên không dấu 8-bit (`0..=255`) | Hỗ trợ `==`, `!=` và ép kiểu tường minh `u8(...)`, `i32(...)`, `i64(...)`. |
 | `bool` | Giá trị logic (`true` / `false`) | Toán tử `!`, `&&`, `||`, `==`, `!=`. |
+| `f32` | Số thực dấu phẩy động IEEE 754 32-bit | `+`, `-`, `*`, `/`, so sánh, ép kiểu bão hòa (`NaN -> 0`) `i32(...)`/`i64(...)` trên cả C & LLVM. |
+| `f64` | Số thực dấu phẩy động IEEE 754 64-bit | `+`, `-`, `*`, `/`, so sánh, ép kiểu bão hòa (`NaN -> 0`) `i32(...)`/`i64(...)`/`f32(...)` trên cả C & LLVM. |
 
 > [!NOTE]
-> Phiên bản `v1.0.0` hỗ trợ đầy đủ tập kiểu vô hướng `{i32, i64, u8, bool}`. Các kiểu dấu phẩy động (`f32`, `f64`) và `u64` chưa phát hành ở mốc này.
+> Phiên bản `v1.0.0` hỗ trợ đầy đủ tập kiểu vô hướng `{i32, i64, u8, bool, f32, f64}` trên cả backend C và đường ống LLVM. Kiểu `u64` chưa phát hành ở mốc này.
 
 ### 2.2. Kiểu hợp chất và kiểu sở hữu
 
@@ -87,13 +89,14 @@ Zek là ngôn ngữ **kiểu tĩnh mạnh (*strong static typing*)** và không 
 - **`async fn` / `.await` / `block_on`:** Tham số `async fn` là giá trị sở hữu (cấm `ref_*`); `.await` chỉ hợp lệ bên trong `async fn`; `Future<T>` có hàm hủy riêng giải phóng sạch ngay cả khi không được `.await`.
 - **Bảo đảm Safe Zek:** 0 UB ở Safe Zek; mọi vi phạm giá trị kích hoạt bẫy tất định mã `125` (`division-by-zero`, `invalid-shift-count`, `index-out-of-bounds`, `invalid-utf8`, `invalid-utf8-boundary`, `wrong-enum-variant`, `pop-empty`, `unwrap-none`, `unwrap-err`).
 - **Ranh giới `unsafe`:** `unsafe { ... }` và `unsafe fn` cho `unsafe_read_ptr` / `unsafe_write_ptr`.
-- **C FFI `extern "C"`:** Chỉ chấp nhận `{i32, i64, bool}` trên chữ ký ABI; chuẩn hóa `bool` bằng `zeroext i1` và `icmp ne i8 %p, 0` để tương thích SysV AMD64 và AAPCS64.
+- **C FFI `extern "C"` & `ZEK_LINK`:** Hợp nhất trên cả backend C (`emit-c`) và LLVM (`emit-ll`), chấp nhận tập kiểu vô hướng `{i32, i64, u8, bool, f32, f64}` trên chữ ký ABI; chuẩn hóa `bool` bằng `zeroext i1` và `icmp ne i8 %p, 0` để tương thích SysV AMD64 và AAPCS64; hỗ trợ cờ liên kết `ZEK_LINK`.
+- **Thư viện chuẩn an toàn nâng cao:** `std.collections.hashmap_rand` (`hm_new_random`, SipHash-2-4 từ entropy OS) và `std.sync.mutex_guard` (`MutexGuard`, `mutex_with_i64`/`mutex_with_i32` kiểu RAII/scoped guard trên backend C).
 
 ---
 
 ## 7. Chính sách Phiên bản (`Zek Edition 2026` & SemVer)
 
-- **Dòng `1.x`:** Cam kết ổn định mã nguồn hợp lệ, ổn định mã thoát bẫy `125` và lý do bẫy chuẩn, ổn định C FFI ABI `{i32, i64, bool}`, và tương thích ngược định dạng `Keg.toml`, `Keg.lock`, `zek-sbom-v1`, cảnh báo `zeklint` (`W001`–`W005`).
+- **Dòng `1.x`:** Cam kết ổn định mã nguồn hợp lệ, ổn định mã thoát bẫy `125` và lý do bẫy chuẩn, ổn định C FFI ABI `{i32, i64, u8, bool, f32, f64}`, và tương thích ngược định dạng `Keg.toml`, `Keg.lock`, `zek-sbom-v1`, cảnh báo `zeklint` (`W001`–`W005`).
 - **`PATCH` (`1.0.z`):** Vá lỗi biên dịch/runtime/soundness không đổi bề mặt ngôn ngữ.
-- **`MINOR` (`1.y.0`):** Bổ sung tính năng tương thích ngược (`f32`/`f64`, mở rộng `std/`).
+- **`MINOR` (`1.y.0`):** Bổ sung tính năng tương thích ngược (mở rộng `std/`, tối ưu `Opt-5`/`Opt-7`).
 - **`MAJOR` (`2.0.0`):** Gắn với **Edition** mới chọn theo từng gói trong `Keg.toml`.

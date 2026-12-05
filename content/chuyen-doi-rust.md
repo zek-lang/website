@@ -53,7 +53,7 @@ fn add_scaled(a: i32, b: i32) -> i64 {
 
 Điểm khác biệt quan trọng:
 1. Zek dùng `:=` khi suy diễn kiểu và `:` + `=` khi ghi rõ kiểu.
-2. Không có toán tử `+=`, `-=` hay `as` cho số nguyên; dùng `x = x + 1;` và `i64(x)`, `i32(x)`, `u8(x)`.
+2. Không có toán tử `+=`, `-=` hay `as` cho số nguyên/số thực; dùng `x = x + 1;` và `i64(x)`, `i32(x)`, `u8(x)`, `f32(x)`, `f64(x)` (ép kiểu số thực sang nguyên dùng ngữ nghĩa bão hòa IEEE 754 với `NaN -> 0` trên cả C & LLVM).
 3. Không có *tail expression* ngầm ở cuối hàm; luôn kết thúc mọi nhánh bằng `return`.
 4. Số học `+`, `-`, `*`, `-x` luôn dùng **tràn vòng bù hai** xác định ở cả debug và release; chia cho `0` và dịch bit ngoài `[0, width)` luôn gây **trap mã `125`**.
 
@@ -173,9 +173,11 @@ fn main() -> i32 {
 | Phân tích tĩnh | `clippy` | `zeklint` (`W001`–`W005`) |
 | Sinh tài liệu & doc-test | `rustdoc` / `cargo doc` | `zekdoc` |
 | Language Server (IDE) | `rust-analyzer` | `zek-lsp` |
-| Kiểm thử | `cargo test` | `zektest` / `KEG_CMD=test keg` |
-| Kiểm định UB | `cargo miri test` | `zekub` (22 ca chuẩn) |
+| Kiểm thử | `cargo test` | `zektest` / `KEG_CMD=test keg` (`44` ca tích hợp) |
+| Kiểm định UB | `cargo miri test` | `zekub` (`30` ca chuẩn: 12 compile-reject, 8 runtime trap 125, 10 ASan/UBSan sạch) |
 | Đo hiệu năng | `cargo bench` | `zekbench` |
+| Bảng băm ngẫu nhiên & Mutex RAII | `HashMap` (RandomState) / `MutexGuard` | `std.collections.hashmap_rand` (`hm_new_random`), `std.sync.mutex_guard` (`MutexGuard`, `mutex_with_*`) |
+| C FFI & Liên kết | `extern "C"` | Hợp nhất `extern "C"` (`{i32, i64, u8, bool, f32, f64}`) + `ZEK_LINK` trên cả C & LLVM |
 
 ---
 

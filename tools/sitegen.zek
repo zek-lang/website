@@ -818,7 +818,7 @@ fn sg_page_desc(idx: i32) -> own_buffer_i32 {
     if idx == 1 { let b := bytes("Giáo trình chính thức ngôn ngữ lập trình hệ thống Zek v1.0.0."); return move(b) }
     if idx == 2 { let b := bytes("Đặc tả chính thức Zek Edition 2026: kiểu, NLL, trait, UB và FFI."); return move(b) }
     if idx == 3 { let b := bytes("Bảng đối chiếu cú pháp và công cụ giúp lập trình viên Rust chuyển sang Zek."); return move(b) }
-    let b := bytes("Trạng thái 6 cổng G1-G6, kiểm định zekub 18/18 ca và số liệu benchmark thực đo.");
+    let b := bytes("Trạng thái 6 cổng G1-G6, kiểm định zekub 22/22 ca và số liệu benchmark thực đo.");
     return move(b)
 }
 

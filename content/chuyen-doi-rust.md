@@ -174,7 +174,7 @@ fn main() -> i32 {
 | Sinh tài liệu & doc-test | `rustdoc` / `cargo doc` | `zekdoc` |
 | Language Server (IDE) | `rust-analyzer` | `zek-lsp` |
 | Kiểm thử | `cargo test` | `zektest` / `KEG_CMD=test keg` |
-| Kiểm định UB | `cargo miri test` | `zekub` (18 ca chuẩn) |
+| Kiểm định UB | `cargo miri test` | `zekub` (22 ca chuẩn) |
 | Đo hiệu năng | `cargo bench` | `zekbench` |
 
 ---

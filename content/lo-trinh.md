@@ -1,6 +1,6 @@
 # Lộ trình `G1 -> G6`, Kiểm định UB (`zekub`) & Benchmarks (`zekbench`)
 
-Trang này tổng hợp trạng thái nghiệm thu **6 cổng kiểm chứng (`G1`–`G6`)** của Zek `v1.0.0`, ma trận kiểm chứng an toàn bộ nhớ **`zekub`** (18 ca chuẩn + kiểm chứng bẫy LLVM), và số liệu đo đạc thực tế của **`zekbench`**.
+Trang này tổng hợp trạng thái nghiệm thu **6 cổng kiểm chứng (`G1`–`G6`)** của Zek `v1.0.0`, ma trận kiểm chứng an toàn bộ nhớ **`zekub`** (22 ca chuẩn + kiểm chứng bẫy LLVM), và số liệu đo đạc thực tế của **`zekbench`**.
 
 ---
 
@@ -15,7 +15,7 @@ Mọi cổng kiểm chứng đều tuân theo nguyên tắc **điều kiện c�
 | **G3 — Thư viện chuẩn `std/` & Ứng dụng mẫu** | **Đạt** | `std.core.{math, str}`, `std.os.path`, `std.io.fs`, `std.collections.{hashmap, vecdeque, btreemap}`, `std.crypto.sha256`, `std.encoding.{json, toml}`, `std.fmt.format`, `std.time.clock`, `std.log.logger`, `std.cli.args` và dịch vụ HTTP+KV `prod_kv_server`. |
 | **G4 — An toàn `Send`/`Sync` & `async`/`await`** | **Đạt** | Dẫn xuất đệ quy `Send`/`Sync`, `impl !Send`/`!Sync`, `async fn`/`.await`/`block_on` không rò rỉ trên cả Stage 0 & Self-Host; runtime đa luồng C11/POSIX & TCP/HTTP dùng `generational handle` 64-bit (`TSan` sạch). |
 | **G5 — Chuỗi công cụ sản xuất thuần Zek & DWARF** | **Đạt** | Trọn bộ `keg`, `zekup`, `zekfmt`, `zeklint`, `zek-lsp`, `zekdoc`, `zektest` viết thuần Zek, kiểm thử sạch ASan+UBSan, kèm phát siêu dữ liệu gỡ lỗi DWARF (`ZEK_DEBUG_INFO=1`) và `wasm32` (`ZEK_TARGET=wasm32`). |
-| **G6 — Kiểm định UB, Benchmark & Tự host thuần Zek** | **Đạt** | Điểm bất động tự host `stage2.c == stage3.c` khớp SHA-256 không cần trình thông dịch ngoài; `zekub` đạt 18/18 ca; `zekbench` đối chiếu đa backend; cổng phát hành `release_gate` (Reproducible Build + SBOM `zek-sbom-v1` + Fuzz-Smoke). |
+| **G6 — Kiểm định UB, Benchmark & Tự host thuần Zek** | **Đạt** | Điểm bất động tự host `stage2.c == stage3.c` khớp SHA-256 không cần trình thông dịch ngoài; `zekub` đạt 22/22 ca; `zekbench` đối chiếu đa backend; cổng phát hành `release_gate` (Reproducible Build + SBOM `zek-sbom-v1` + Fuzz-Smoke). |
 
 ---
 
@@ -26,8 +26,8 @@ Công cụ **`zekub`** hoạt động theo mô hình kiểm định kiểu Miri 
 | Nhóm kiểm định | Số ca | Kết quả | Tiêu chí đạt |
 | --- | ---: | --- | --- |
 | **`compile_reject_ownership`** | 8 | **8 / 8 PASS** | Từ chối sạch lúc biên dịch (`exit != 0`, không crash) các lỗi use-after-move (`String`, `own_buffer_i32`), double-move (`Vec<i32>`), xung đột `mutref` aliasing, xung đột NLL với slice, trả tham chiếu treo và gọi `unsafe_read_ptr` ngoài khối `unsafe`. |
-| **`runtime_traps_oob`** | 5 | **5 / 5 PASS** | Tràn chỉ số mảng cố định, `slice.get`, `slice.subslice`, `Vec.get`, `buffer_set` đều bẫy tất định với `exit = 125` (`trap:index-out-of-bounds`), **0** chẩn đoán ASan/UBSan. |
-| **`clean_asan_ubsan_lsan`** | 5 | **5 / 5 PASS** | Closure bắt giữ biến sở hữu, struct hợp thành với mượn cấp trường + NLL, slice + tái mượn NLL, `?` thoát sớm còn biến sở hữu, `unsafe` hợp lệ đều thoát `0`, **0** rò rỉ (`live_bytes == 0` trên `DropVM`/`SSAVM`). |
+| **`runtime_traps_oob`** | 7 | **7 / 7 PASS** | Tràn chỉ số mảng cố định, `slice.get`, `slice.subslice`, `Vec.get`, `buffer_set`, dịch bit vượt độ rộng và chia cho `0` đều bẫy tất định với `exit = 125` (`trap:index-out-of-bounds`, `trap:invalid-shift-count`, `trap:division-by-zero`), **0** chẩn đoán ASan/UBSan. |
+| **`clean_asan_ubsan_lsan`** | 7 | **7 / 7 PASS** | Closure bắt giữ biến sở hữu, struct hợp thành với mượn cấp trường + NLL, slice + tái mượn NLL, `?` thoát sớm còn biến sở hữu, `unsafe` hợp lệ, `INT_MIN / -1` & `INT_MIN % -1` bao vòng (*wrap*), và vòng lặp kết thúc đều thoát `0`, **0** rò rỉ (`live_bytes == 0` trên `DropVM`/`SSAVM`). |
 | **Bổ sung LLVM OOB Trap** | 1 | **PASS** | Truy xuất vượt biên mảng `[i32; 4]` qua `emit-ll` + `clang -fsanitize=address,undefined` phát `@llvm.trap` dừng an toàn, không lỗi tràn bộ đệm ASan/UBSan. |
 
 ---

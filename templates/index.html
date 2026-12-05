@@ -104,7 +104,7 @@ fn main() -> i32 {
       </article>
       <article class="card">
         <h3>Kiểm định UB kiểu Miri</h3>
-        <p>Công cụ <code>zekub</code> kiểm chứng 18/18 ca chuẩn gồm từ chối compile-time, bẫy OOB mã <code>125</code>, kiểm tra ASan/UBSan/LSan và bẫy <code>@llvm.trap</code> ở tầng LLVM.</p>
+        <p>Công cụ <code>zekub</code> kiểm chứng 22/22 ca chuẩn gồm từ chối compile-time, bẫy OOB/số học mã <code>125</code>, kiểm tra ASan/UBSan/LSan và bẫy <code>@llvm.trap</code> ở tầng LLVM.</p>
       </article>
     </div>
   </div>
@@ -126,7 +126,7 @@ fn main() -> i32 {
       <div class="tool-card"><div class="tool-name">zekdoc</div><p>Trích xuất bình luận <code>///</code> sinh tài liệu Markdown/HTML và chạy doc-test tự động.</p></div>
       <div class="tool-card"><div class="tool-name">zek-lsp</div><p>Máy chủ Language Server Protocol (JSON-RPC 2.0) cho IDE: chẩn đoán, hover, ký hiệu.</p></div>
       <div class="tool-card"><div class="tool-name">zektest</div><p>Trình chạy kiểm thử song song có giới hạn thời gian từng ca và xuất báo cáo JSON.</p></div>
-      <div class="tool-card"><div class="tool-name">zekub</div><p>Kiểm định UB/Soundness 18 ca (compile-reject, runtime traps, ASan/UBSan + đối chứng).</p></div>
+      <div class="tool-card"><div class="tool-name">zekub</div><p>Kiểm định UB/Soundness 22 ca (compile-reject, runtime traps, ASan/UBSan + đối chứng).</p></div>
       <div class="tool-card"><div class="tool-name">zekbench</div><p>Đo hiệu năng độ phân giải nano giây đối chiếu C11, LLVM IR và baseline <code>rustc -O3</code>.</p></div>
     </div>
   </div>
@@ -379,7 +379,7 @@ git clone https://github.com/zek-lang/examples.git</code></pre>
       </a>
       <a class="card" style="text-decoration:none; color:inherit;" href="lo-trinh/">
         <h3>Lộ trình G1–G6 &amp; Benchmark</h3>
-        <p>Trạng thái nghiệm thu 6 cổng G1–G6, ma trận kiểm định UB 18/18 của <code>zekub</code> và số liệu thực đo <code>zekbench</code>.</p>
+        <p>Trạng thái nghiệm thu 6 cổng G1–G6, ma trận kiểm định UB 22/22 của <code>zekub</code> và số liệu thực đo <code>zekbench</code>.</p>
       </a>
       <a class="card" style="text-decoration:none; color:inherit;" href="https://github.com/zek-lang/examples">
         <h3>6 Dự án Mẫu Chuẩn Keg</h3>

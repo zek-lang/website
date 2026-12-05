@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zek — Ngôn ngữ Lập trình Hệ thống An toàn Bộ nhớ Không GC</title>
+<meta name="description" content="Zek v{{version}}: ngôn ngữ lập trình hệ thống kiểu tĩnh mạnh với sở hữu duy nhất NLL không GC, Send/Sync, async/await, dyn Trait, LLVM IR, WebAssembly và tự biên dịch 100% thuần Zek.">
+<meta name="theme-color" content="#090d1a">
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<style>{{css}}</style>
+<script type="module" src="site.js"></script>
+</head>
+<body>
+{{header}}
+<main id="noi-dung" tabindex="-1">
+
+<section class="hero">
+  <div class="container hero-grid">
+    <div>
+      <a class="pill" href="lo-trinh/">Phát hành chính thức · v{{version}} (Zek Edition 2026) · Xem lộ trình G1–G6</a>
+      <h1>Mã hệ thống an toàn<br><span class="hl">không GC, không hành vi bất định.</span></h1>
+      <p class="hero-lead">
+        <strong>Zek</strong> là ngôn ngữ lập trình hệ thống kiểu tĩnh mạnh, kiểm tra quyền sở hữu phi từ vựng (<strong>NLL</strong>), hỗ trợ <code>Send</code>/<code>Sync</code>, <code>async</code>/<code>await</code>, <code>dyn Trait</code>, LLVM IR &amp; <code>wasm32</code>, cùng trình biên dịch tự host hoàn toàn bằng Zek thuần.
+      </p>
+      <div class="hero-cta">
+        <a class="btn-primary" href="#cai-dat">Cài đặt qua zekup</a>
+        <a class="btn-secondary" href="huong-dan/">Đọc The Zek Book</a>
+      </div>
+      <p class="hero-meta">macOS (arm64/x64) · Linux (x64/arm64/riscv64) · Windows x64 · wasm32-unknown-unknown</p>
+    </div>
+
+    <div class="code-stack">
+      <div class="code-box">
+        <div class="code-head">
+          <span>Keg.toml</span>
+          <button type="button" class="copy-btn" data-copy aria-label="Chép Keg.toml">Chép</button>
+        </div>
+        <pre><code>[package]
+name = "hello_zek"
+version = "0.1.0"
+entry = "src/main.zek"
+
+[dependencies]</code></pre>
+      </div>
+
+      <div class="code-box">
+        <div class="code-head">
+          <span>src/main.zek</span>
+          <button type="button" class="copy-btn" data-copy aria-label="Chép src/main.zek">Chép</button>
+        </div>
+        <pre><code>module src.main;
+
+fn parse_port(v: i32) -> Result&lt;i32, String&gt; {
+    if v &lt;= 0 || v &gt; 65535 {
+        return Result::Err(String::from("invalid-port"))
+    }
+    return Result::Ok(v)
+}
+
+fn main() -> i32 {
+    let label := String::from("zek-v1");
+    let r_lbl := borrow(label);
+    let port := parse_port(8080).unwrap_or(0);
+    return port + r_lbl.len() - 8086
+}</code></pre>
+      </div>
+
+      <p class="cmd-strip">
+        <span style="color:#94a3b8;">$</span>
+        <span>keg check &amp;&amp; keg run</span>
+        <span class="cmd-ok">exit 0 · 0 leaks (ASan+UBSan)</span>
+      </p>
+    </div>
+  </div>
+</section>
+
+<section id="dac-diem" class="section">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">Kiến trúc cốt lõi</p>
+      <h2>An toàn bộ nhớ cấp trình biên dịch &amp; Bẫy tất định</h2>
+      <p>Mọi lỗi vòng đời bộ nhớ bị chặn trước khi sinh mã máy; lỗi giá trị thời điểm chạy bẫy tất định với mã thoát <code>125</code> thay cho hành vi không xác định (UB).</p>
+    </div>
+    <div class="grid-3">
+      <article class="card">
+        <h3>Sở hữu NLL không GC</h3>
+        <p>Di chuyển tường minh <code>move(x)</code>, mượn <code>borrow(x)</code> / <code>borrow_mut(x)</code> (<code>ref_*</code> / <code>mutref_*</code>), giải phóng tất định kể cả khi thoát sớm với <code>?</code> và bẫy runtime.</p>
+      </article>
+      <article class="card">
+        <h3>Send / Sync &amp; async / await</h3>
+        <p>Tự động dẫn xuất <code>Send</code> và <code>Sync</code> đệ quy theo trường struct, hỗ trợ <code>impl !Send</code>, hàm bất đồng bộ <code>async fn</code> / <code>.await</code> / <code>block_on</code> không rò rỉ bộ nhớ.</p>
+      </article>
+      <article class="card">
+        <h3>Generics, Trait &amp; dyn Trait</h3>
+        <p>Đơn hình hóa tĩnh (*static monomorphization*) không chi phí bảng ảo, kết hợp đối tượng phân phối động <code>dyn Trait</code> (<code>dyn_box</code>, <code>as dyn</code>) khi cần đa hình thời điểm chạy.</p>
+      </article>
+      <article class="card">
+        <h3>LLVM IR &amp; WebAssembly</h3>
+        <p>Đường ống SSA + Pass 0–5 tối ưu cục bộ phát LLVM IR chuẩn (<code>zekc emit-ll</code>), hỗ trợ LTO (<code>thin</code>/<code>full</code>), DWARF v5 và mục tiêu <code>wasm32-unknown-unknown</code>.</p>
+      </article>
+      <article class="card">
+        <h3>Tự biên dịch 100% thuần Zek</h3>
+        <p>Trình biên dịch tự host viết bằng Zek thuần đạt điểm bất động bootstrap <code>stage2.c == stage3.c</code> khớp từng byte SHA-256, không phụ thuộc trình thông dịch ngoài.</p>
+      </article>
+      <article class="card">
+        <h3>Kiểm định UB kiểu Miri</h3>
+        <p>Công cụ <code>zekub</code> kiểm chứng 18/18 ca chuẩn gồm từ chối compile-time, bẫy OOB mã <code>125</code>, kiểm tra ASan/UBSan/LSan và bẫy <code>@llvm.trap</code> ở tầng LLVM.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="cong-cu" class="section section-soft">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">Hệ sinh thái đồng bộ</p>
+      <h2>10 công cụ sản xuất viết bằng Zek thuần</h2>
+      <p>Toàn bộ chuỗi công cụ được biên dịch qua trình biên dịch tự host và kiểm chứng sạch dưới AddressSanitizer + UndefinedBehaviorSanitizer.</p>
+    </div>
+    <div class="grid-5">
+      <div class="tool-card"><div class="tool-name">zekc</div><p>Trình biên dịch thống nhất: <code>check</code>, <code>emit-c</code>, <code>emit-ll</code>, <code>build</code>, <code>run</code>, <code>bootstrap</code>.</p></div>
+      <div class="tool-card"><div class="tool-name">keg</div><p>Trình quản lý gói &amp; dựng dự án qua <code>Keg.toml</code> và khóa SHA-256 <code>Keg.lock</code>.</p></div>
+      <div class="tool-card"><div class="tool-name">zekup</div><p>Quản lý kênh toolchain (<code>stable</code>, <code>beta</code>, <code>nightly</code>) kèm xác minh SHA-256 nguyên tử.</p></div>
+      <div class="tool-card"><div class="tool-name">zekfmt</div><p>Định dạng mã nguồn <code>.zek</code> tất định với chế độ kiểm tra CI (<code>ZEKFMT_CHECK=1</code>).</p></div>
+      <div class="tool-card"><div class="tool-name">zeklint</div><p>Phân tích tĩnh phát hiện anti-pattern và cảnh báo chất lượng mã (<code>W001</code>–<code>W005</code>).</p></div>
+      <div class="tool-card"><div class="tool-name">zekdoc</div><p>Trích xuất bình luận <code>///</code> sinh tài liệu Markdown/HTML và chạy doc-test tự động.</p></div>
+      <div class="tool-card"><div class="tool-name">zek-lsp</div><p>Máy chủ Language Server Protocol (JSON-RPC 2.0) cho IDE: chẩn đoán, hover, ký hiệu.</p></div>
+      <div class="tool-card"><div class="tool-name">zektest</div><p>Trình chạy kiểm thử song song có giới hạn thời gian từng ca và xuất báo cáo JSON.</p></div>
+      <div class="tool-card"><div class="tool-name">zekub</div><p>Kiểm định UB/Soundness 18 ca (compile-reject, runtime traps, ASan/UBSan + đối chứng).</p></div>
+      <div class="tool-card"><div class="tool-name">zekbench</div><p>Đo hiệu năng độ phân giải nano giây đối chiếu C11, LLVM IR và baseline <code>rustc -O3</code>.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="benchmark" class="section">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">Số liệu thực đo v{{version}}</p>
+      <h2>Benchmark Đa Backend (C11, LLVM IR &amp; <code>rustc -O3</code>)</h2>
+      <p>Đo trên Darwin 27.2.0 (arm64), Apple Clang 21.0.0, <code>rustc 1.100.0</code> với <code>warmup = 3</code>, <code>iterations = 15</code>. Kết quả trình bày trung thực cả điểm mạnh lẫn khoảng cách tối ưu.</p>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Kernel kiểm chuẩn</th>
+            <th>Cấu hình Backend</th>
+            <th class="num">Exit Code</th>
+            <th class="num">Min (ms)</th>
+            <th class="num">Median (ms)</th>
+            <th class="num">Mean (ms)</th>
+            <th class="num">Throughput (ops/s)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>cpu_sieve_fib_kernel</code> (20M ops)</td>
+            <td><span class="badge-zek">Zek C -O2</span></td>
+            <td class="num">30</td>
+            <td class="num">119.526</td>
+            <td class="num"><strong>120.575</strong></td>
+            <td class="num">120.564</td>
+            <td class="num">165,871,863</td>
+          </tr>
+          <tr>
+            <td><code>cpu_sieve_fib_kernel</code> (20M ops)</td>
+            <td><span class="badge-zek">Zek C -O3</span></td>
+            <td class="num">30</td>
+            <td class="num">119.280</td>
+            <td class="num"><strong>120.089</strong></td>
+            <td class="num">122.182</td>
+            <td class="num">166,543,147</td>
+          </tr>
+          <tr>
+            <td><code>cpu_sieve_fib_kernel</code> (20M ops)</td>
+            <td><span class="badge-zek">Zek LLVM (emit-ll + clang -O2)</span></td>
+            <td class="num">30</td>
+            <td class="num">119.587</td>
+            <td class="num"><strong>121.529</strong></td>
+            <td class="num">122.419</td>
+            <td class="num">164,569,773</td>
+          </tr>
+          <tr>
+            <td><code>cpu_sieve_fib_kernel</code> (20M ops)</td>
+            <td><span class="badge-zek">Zek LLVM (emit-ll + clang -O3)</span></td>
+            <td class="num">30</td>
+            <td class="num">119.160</td>
+            <td class="num"><strong>120.398</strong></td>
+            <td class="num">121.122</td>
+            <td class="num">166,115,716</td>
+          </tr>
+          <tr>
+            <td><code>cpu_sieve_fib_kernel</code> (20M ops)</td>
+            <td><span class="badge-ref">Rust rustc -C opt-level=3</span></td>
+            <td class="num">30</td>
+            <td class="num">68.051</td>
+            <td class="num"><strong>68.767</strong></td>
+            <td class="num">69.436</td>
+            <td class="num">290,838,405</td>
+          </tr>
+          <tr>
+            <td><code>buffer_scan_kernel</code> (40M ops)</td>
+            <td><span class="badge-zek">Zek C -O2</span></td>
+            <td class="num">58</td>
+            <td class="num">73.621</td>
+            <td class="num"><strong>75.011</strong></td>
+            <td class="num">75.107</td>
+            <td class="num">533,255,122</td>
+          </tr>
+          <tr>
+            <td><code>buffer_scan_kernel</code> (40M ops)</td>
+            <td><span class="badge-zek">Zek C -O3</span></td>
+            <td class="num">58</td>
+            <td class="num">73.338</td>
+            <td class="num"><strong>74.413</strong></td>
+            <td class="num">74.397</td>
+            <td class="num">537,540,483</td>
+          </tr>
+          <tr>
+            <td><code>buffer_scan_kernel</code> (40M ops)</td>
+            <td><span class="badge-zek">Zek LLVM (emit-ll + clang -O2)</span></td>
+            <td class="num">58</td>
+            <td class="num">73.636</td>
+            <td class="num"><strong>74.159</strong></td>
+            <td class="num">74.226</td>
+            <td class="num">539,381,598</td>
+          </tr>
+          <tr>
+            <td><code>buffer_scan_kernel</code> (40M ops)</td>
+            <td><span class="badge-zek">Zek LLVM (emit-ll + clang -O3)</span></td>
+            <td class="num">58</td>
+            <td class="num">72.936</td>
+            <td class="num"><strong>74.080</strong></td>
+            <td class="num">74.001</td>
+            <td class="num">539,956,803</td>
+          </tr>
+          <tr>
+            <td><code>buffer_scan_kernel</code> (40M ops)</td>
+            <td><span class="badge-ref">Rust rustc -C opt-level=3</span></td>
+            <td class="num">58</td>
+            <td class="num">23.331</td>
+            <td class="num"><strong>24.447</strong></td>
+            <td class="num">24.673</td>
+            <td class="num">1,636,200,945</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="margin:14px 0 0; font-size:14.5px; color:#475569; text-align:center;">
+      Zek C và Zek LLVM đạt hiệu năng tương đương nhau (~120 ms và ~74 ms); khoảng cách với <code>rustc -O3</code> đến từ kiểm tra rào bẫy chia-0/tràn ở mỗi bước lặp. Xem phân tích đầy đủ và 4 tác vụ nội tiến trình (<code>cpu_sieve_fib</code>, <code>buffer_scan</code>, <code>hashmap_churn</code>, <code>json_sha256</code>) tại <a href="lo-trinh/#benchmark">Lộ trình &amp; Benchmark</a>.
+    </p>
+  </div>
+</section>
+
+<section id="cai-dat" class="section section-soft">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">Cài đặt nhanh</p>
+      <h2>Cài đặt Zek &amp; <code>zekup</code> trên mọi nền tảng</h2>
+      <p>Mọi bộ cài đều tải gói phát hành chính thức qua HTTPS và đối chiếu mã băm SHA-256 trước khi ghi vào đĩa.</p>
+    </div>
+
+    <div data-tabs>
+      <div class="tabs-center">
+        <div class="tabs-bar" role="tablist" aria-label="Hệ điều hành cài đặt">
+          <button type="button" role="tab" id="tabbtn-unix" class="tab-btn" aria-controls="tab-unix" aria-selected="true">macOS / Linux / BSD</button>
+          <button type="button" role="tab" id="tabbtn-win" class="tab-btn" aria-controls="tab-win" aria-selected="false" tabindex="-1">Windows (PowerShell)</button>
+          <button type="button" role="tab" id="tabbtn-src" class="tab-btn" aria-controls="tab-src" aria-selected="false" tabindex="-1">Dựng từ mã nguồn</button>
+        </div>
+      </div>
+
+      <div id="tab-unix" role="tabpanel" aria-labelledby="tabbtn-unix" tabindex="0" class="tab-panel">
+        <div class="code-stack">
+          <div class="code-box">
+            <div class="code-head">
+              <span>Cài đặt kênh stable qua install.sh</span>
+              <button type="button" class="copy-btn" data-copy aria-label="Chép lệnh cài đặt Unix">Chép</button>
+            </div>
+            <pre><code>curl -fsSL https://zek-lang.org/install.sh | sh</code></pre>
+          </div>
+          <div class="code-box">
+            <div class="code-head">
+              <span>Chỉ định phiên bản hoặc gỡ cài đặt</span>
+              <button type="button" class="copy-btn" data-copy aria-label="Chép lệnh phiên bản cụ thể">Chép</button>
+            </div>
+            <pre><code>curl -fsSL https://zek-lang.org/install.sh | sh -s -- --version {{version}}
+curl -fsSL https://zek-lang.org/install.sh | sh -s -- --uninstall</code></pre>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Quy trình <code>zekup</code> chuẩn xác</h3>
+          <ul class="check-list">
+            <li><span class="check-mark" aria-hidden="true">✓</span><span>Tự nhận diện OS &amp; kiến trúc, hỗ trợ <code>curl</code>, <code>wget</code>, <code>fetch</code>.</span></li>
+            <li><span class="check-mark" aria-hidden="true">✓</span><span>Kiểm tra khớp <code>SHA256SUMS</code> trước khi giải nén.</span></li>
+            <li><span class="check-mark" aria-hidden="true">✓</span><span>Cài đặt trọn bộ 10 công cụ vào <code>~/.zek/bin</code> (không cần <code>sudo</code>).</span></li>
+            <li><span class="check-mark" aria-hidden="true">✓</span><span>Quản lý kênh <code>stable</code>/<code>beta</code>/<code>nightly</code> bằng <code>zekup</code>.</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div id="tab-win" role="tabpanel" aria-labelledby="tabbtn-win" tabindex="0" class="tab-panel" hidden>
+        <div class="code-stack">
+          <div class="code-box">
+            <div class="code-head">
+              <span>PowerShell 5.1+</span>
+              <button type="button" class="copy-btn" data-copy aria-label="Chép lệnh cài đặt Windows">Chép</button>
+            </div>
+            <pre><code>irm https://zek-lang.org/install.ps1 | iex</code></pre>
+          </div>
+          <div class="code-box">
+            <div class="code-head">
+              <span>Phiên bản cụ thể hoặc gỡ cài đặt</span>
+              <button type="button" class="copy-btn" data-copy aria-label="Chép lệnh gỡ Windows">Chép</button>
+            </div>
+            <pre><code>&amp; ([scriptblock]::Create((irm https://zek-lang.org/install.ps1))) -Version {{version}}
+&amp; ([scriptblock]::Create((irm https://zek-lang.org/install.ps1))) -Uninstall</code></pre>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Cài đặt an toàn trên Windows</h3>
+          <ul class="check-list">
+            <li><span class="check-mark" aria-hidden="true">✓</span><span>Tải gói <code>.zip</code> qua TLS 1.2+ và kiểm tra mã băm SHA-256.</span></li>
+            <li><span class="check-mark" aria-hidden="true">✓</span><span>Cài vào <code>%USERPROFILE%\.zek</code> không yêu cầu quyền Administrator.</span></li>
+            <li><span class="check-mark" aria-hidden="true">✓</span><span>Tự động thêm vào PATH người dùng.</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div id="tab-src" role="tabpanel" aria-labelledby="tabbtn-src" tabindex="0" class="tab-panel" hidden>
+        <div class="code-stack">
+          <div class="code-box">
+            <div class="code-head">
+              <span>Clone từ GitHub &amp; chạy thử với keg</span>
+              <button type="button" class="copy-btn" data-copy aria-label="Chép lệnh clone mã nguồn">Chép</button>
+            </div>
+            <pre><code>git clone https://github.com/zek-lang/zek.git
+cd zek
+./bootstrap.sh
+./build/zekc --version
+git clone https://github.com/zek-lang/examples.git</code></pre>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Tự biên dịch &amp; kiểm thử</h3>
+          <ul class="check-list">
+            <li><span class="check-mark" aria-hidden="true">✓</span><span>Khởi tạo hạt giống thuần C11 qua <code>./bootstrap.sh</code>, không cần trình thông dịch ngoài.</span></li>
+            <li><span class="check-mark" aria-hidden="true">✓</span><span>Tự bootstrap <code>stage2.c == stage3.c</code> đạt điểm bất động hoàn toàn bằng Zek thuần.</span></li>
+            <li><span class="check-mark" aria-hidden="true">✓</span><span>Khám phá 6 dự án mẫu tại <a href="https://github.com/zek-lang/examples">zek-lang/examples</a>.</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="tai-lieu" class="section">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">Tài liệu chính thức</p>
+      <h2>Khám phá toàn bộ tài liệu Zek v{{version}}</h2>
+    </div>
+    <div class="grid-3">
+      <a class="card" style="text-decoration:none; color:inherit;" href="cai-dat/">
+        <h3>Cài đặt &amp; zekup</h3>
+        <p>Hướng dẫn cài đặt bằng <code>install.sh</code>, <code>install.ps1</code>, kiểm định SHA-256 và chuyển kênh toolchain.</p>
+      </a>
+      <a class="card" style="text-decoration:none; color:inherit;" href="huong-dan/">
+        <h3>The Zek Book</h3>
+        <p>Giáo trình 10 chương từ dự án <code>keg</code> đầu tiên tới sở hữu NLL, <code>Option</code>/<code>Result</code>, Traits, FFI và LLVM IR.</p>
+      </a>
+      <a class="card" style="text-decoration:none; color:inherit;" href="dac-ta/">
+        <h3>Đặc tả Ngôn ngữ</h3>
+        <p>Đặc tả chính thức <em>Zek Edition 2026</em>: từ vựng, hệ thống kiểu, quy tắc NLL, mô hình UB và ABI C FFI.</p>
+      </a>
+      <a class="card" style="text-decoration:none; color:inherit;" href="chuyen-doi-rust/">
+        <h3>Chuyển đổi từ Rust</h3>
+        <p>Bảng đối chiếu 1-1 giữa Rust và Zek (<code>:=</code>, <code>move</code>, <code>ref_*</code>, <code>Keg.toml</code>, <code>std.*</code>) kèm lưu ý chuyển mã.</p>
+      </a>
+      <a class="card" style="text-decoration:none; color:inherit;" href="lo-trinh/">
+        <h3>Lộ trình G1–G6 &amp; Benchmark</h3>
+        <p>Trạng thái nghiệm thu 6 cổng G1–G6, ma trận kiểm định UB 18/18 của <code>zekub</code> và số liệu thực đo <code>zekbench</code>.</p>
+      </a>
+      <a class="card" style="text-decoration:none; color:inherit;" href="https://github.com/zek-lang/examples">
+        <h3>6 Dự án Mẫu Chuẩn Keg</h3>
+        <p>Mã nguồn thực tế cho <code>Option</code>/<code>Result</code>, <code>dyn Trait</code>, <code>async</code>/<code>Send</code>/<code>Sync</code>, <code>wasm32</code>, C FFI và HTTP+KV Server.</p>
+      </a>
+    </div>
+  </div>
+</section>
+
+</main>
+{{footer}}
+</body>
+</html>

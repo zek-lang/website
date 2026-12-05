@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{title}} — Ngôn ngữ Lập trình Zek v{{version}}</title>
+<meta name="description" content="{{description}}">
+<meta name="theme-color" content="#090d1a">
+<link rel="icon" type="image/svg+xml" href="{{p}}logo.svg">
+<style>{{css}}</style>
+<script type="module" src="{{p}}site.js"></script>
+</head>
+<body>
+{{header}}
+<div class="container doc-shell">
+  <aside class="doc-sidebar" aria-label="Danh mục tài liệu">
+    <h2>Tài liệu Zek v{{version}}</h2>
+    <ul class="doc-nav">
+      {{nav}}
+    </ul>
+  </aside>
+  <main id="noi-dung" tabindex="-1" class="prose">
+    {{body}}
+    <nav class="doc-pager" aria-label="Chuyển trang tài liệu">
+      {{prev}}
+      {{next}}
+    </nav>
+  </main>
+  <aside class="doc-toc" aria-label="Mục lục trang">
+    <h2>Trong trang này</h2>
+    <ul class="toc-list">
+      {{toc}}
+    </ul>
+  </aside>
+</div>
+{{footer}}
+</body>
+</html>

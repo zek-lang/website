@@ -1,0 +1,1168 @@
+module tools.sitegen;
+
+// Trình dựng trang web tĩnh cho Ngôn ngữ Lập trình Zek (100% thuần Zek, --host-sys).
+// Biến môi trường:
+//   ZEK_SITE_SRC : thư mục nguồn chứa templates/, content/ và tài sản tĩnh (mặc định ".")
+//   ZEK_SITE_OUT : thư mục đích xuất trang tĩnh (mặc định "dist")
+
+fn sg_emit_buf(b: ref_buffer_i32, off: i32, len: i32) -> i32 {
+    mut i := 0;
+    while i < len {
+        let _z := output_byte(buffer_get(b, off + i));
+        i = i + 1;
+    }
+    return 0
+}
+
+fn sg_emit_lit(s: own_buffer_i32) -> i32 {
+    let n := buffer_len(s);
+    let rs := borrow(s);
+    return sg_emit_buf(rs, 0, n)
+}
+
+fn sg_env(key: own_buffer_i32) -> own_buffer_i32 {
+    let rk := borrow(key);
+    let v := env_get(rk);
+    return move(v)
+}
+
+fn sg_env_default(key: own_buffer_i32, fallback: own_buffer_i32) -> own_buffer_i32 {
+    let v := sg_env(move(key));
+    if buffer_len(v) > 0 { return move(v) }
+    return move(fallback)
+}
+
+fn sg_copy_range(dst: mutref_buffer_i32, doff: i32, src: ref_buffer_i32, soff: i32, len: i32) -> i32 {
+    mut i := 0;
+    while i < len {
+        let _z := buffer_set(dst, doff + i, buffer_get(src, soff + i));
+        i = i + 1;
+    }
+    return doff + len
+}
+
+fn sg_eq_range(a: ref_buffer_i32, ao: i32, b: ref_buffer_i32, bo: i32, len: i32) -> bool {
+    mut i := 0;
+    while i < len {
+        if buffer_get(a, ao + i) != buffer_get(b, bo + i) {
+            return false
+        }
+        i = i + 1;
+    }
+    return true
+}
+
+fn sg_find_sub(hay: ref_buffer_i32, start: i32, end: i32, needle: ref_buffer_i32) -> i32 {
+    let nn := buffer_len(needle);
+    if nn == 0 { return start }
+    if start + nn > end { return -1 }
+    let last := end - nn;
+    mut i := start;
+    while i <= last {
+        if sg_eq_range(hay, i, needle, 0, nn) { return i }
+        i = i + 1;
+    }
+    return -1
+}
+
+fn sg_slice(s: ref_buffer_i32, start: i32, end: i32) -> own_buffer_i32 {
+    if end <= start {
+        let empty := buffer_new(0);
+        return move(empty)
+    }
+    let w := end - start;
+    let out := buffer_new(w);
+    let mo := borrow_mut(out);
+    let _z := sg_copy_range(mo, 0, s, start, w);
+    return move(out)
+}
+
+fn sg_concat(a: ref_buffer_i32, b: ref_buffer_i32) -> own_buffer_i32 {
+    let na := buffer_len(a);
+    let nb := buffer_len(b);
+    let out := buffer_new(na + nb);
+    let mo := borrow_mut(out);
+    let p := sg_copy_range(mo, 0, a, 0, na);
+    let _z := sg_copy_range(mo, p, b, 0, nb);
+    return move(out)
+}
+
+fn sg_join_path(dir: ref_buffer_i32, rel: ref_buffer_i32) -> own_buffer_i32 {
+    let nd := buffer_len(dir);
+    let nr := buffer_len(rel);
+    mut add_slash := 1;
+    if nd == 0 || buffer_get(dir, nd - 1) == 47 { add_slash = 0; }
+    let out := buffer_new(nd + add_slash + nr);
+    let mo := borrow_mut(out);
+    mut p := sg_copy_range(mo, 0, dir, 0, nd);
+    if add_slash == 1 {
+        let _s := buffer_set(mo, p, 47);
+        p = p + 1;
+    }
+    let _z := sg_copy_range(mo, p, rel, 0, nr);
+    return move(out)
+}
+
+fn sg_append_range(dst: mutref_buffer_i32, pos: mutref_buffer_i32, cap: i32, src: ref_buffer_i32, off: i32, len: i32) -> i32 {
+    if len <= 0 { return 0 }
+    let cur := buffer_get(pos, 0);
+    if cur + len > cap { return -1 }
+    let _cp := sg_copy_range(dst, cur, src, off, len);
+    let _sp := buffer_set(pos, 0, cur + len);
+    return 0
+}
+
+fn sg_append_lit(dst: mutref_buffer_i32, pos: mutref_buffer_i32, cap: i32, lit: own_buffer_i32) -> i32 {
+    let n := buffer_len(lit);
+    let rl := borrow(lit);
+    return sg_append_range(dst, pos, cap, rl, 0, n)
+}
+
+fn sg_append_mut(dst: mutref_buffer_i32, pos: mutref_buffer_i32, cap: i32, src: mutref_buffer_i32, len: i32) -> i32 {
+    if len <= 0 { return 0 }
+    let cur := buffer_get(pos, 0);
+    if cur + len > cap { return -1 }
+    mut i := 0;
+    while i < len {
+        let _z := buffer_set(dst, cur + i, buffer_get(src, i));
+        i = i + 1;
+    }
+    let _sp := buffer_set(pos, 0, cur + len);
+    return 0
+}
+
+fn sg_append_byte(dst: mutref_buffer_i32, pos: mutref_buffer_i32, cap: i32, b: i32) -> i32 {
+    let cur := buffer_get(pos, 0);
+    if cur >= cap { return -1 }
+    let _s := buffer_set(dst, cur, b & 255);
+    let _p := buffer_set(pos, 0, cur + 1);
+    return 0
+}
+
+fn sg_append_escaped_byte(dst: mutref_buffer_i32, pos: mutref_buffer_i32, cap: i32, c: i32) -> i32 {
+    if c == 38 { let t := bytes("&amp;"); return sg_append_lit(dst, pos, cap, move(t)) }
+    if c == 60 { let t := bytes("&lt;"); return sg_append_lit(dst, pos, cap, move(t)) }
+    if c == 62 { let t := bytes("&gt;"); return sg_append_lit(dst, pos, cap, move(t)) }
+    if c == 34 { let t := bytes("&quot;"); return sg_append_lit(dst, pos, cap, move(t)) }
+    return sg_append_byte(dst, pos, cap, c)
+}
+
+fn sg_append_html_escaped(dst: mutref_buffer_i32, pos: mutref_buffer_i32, cap: i32, src: ref_buffer_i32, off: i32, len: i32) -> i32 {
+    mut i := 0;
+    while i < len {
+        if sg_append_escaped_byte(dst, pos, cap, buffer_get(src, off + i)) != 0 { return -1 }
+        i = i + 1;
+    }
+    return 0
+}
+
+fn sg_trim_left(s: ref_buffer_i32, start: i32, end: i32) -> i32 {
+    mut p := start;
+    while p < end && (buffer_get(s, p) == 32 || buffer_get(s, p) == 9) {
+        p = p + 1;
+    }
+    return p
+}
+
+fn sg_trim_right(s: ref_buffer_i32, start: i32, end: i32) -> i32 {
+    mut p := end;
+    while p > start && (buffer_get(s, p - 1) == 32 || buffer_get(s, p - 1) == 9 || buffer_get(s, p - 1) == 13) {
+        p = p - 1;
+    }
+    return p
+}
+
+fn sg_mkdir_p(dir_path: ref_buffer_i32) -> i32 {
+    let kind := fs_exists(dir_path);
+    if kind == 2 { return 0 }
+    if kind == 1 || kind == 3 { return -1 }
+    let prog := bytes("mkdir");
+    let flag := bytes("-p");
+    let rprog := borrow(prog);
+    let rflag := borrow(flag);
+    let dl := buffer_len(dir_path);
+    let scr := buffer_new(dl + 16);
+    let ms := borrow_mut(scr);
+    mut off := 0;
+    let _f0 := buffer_set(ms, 0, 2);
+    let _f1 := buffer_set(ms, 1, 0);
+    let _f2 := buffer_set(ms, 2, 0);
+    let _f3 := buffer_set(ms, 3, 0);
+    off = sg_copy_range(ms, 4, rflag, 0, 2);
+    let _d0 := buffer_set(ms, off, dl & 255);
+    let _d1 := buffer_set(ms, off + 1, (dl >> 8) & 255);
+    let _d2 := buffer_set(ms, off + 2, (dl >> 16) & 255);
+    let _d3 := buffer_set(ms, off + 3, (dl >> 24) & 255);
+    off = sg_copy_range(ms, off + 4, dir_path, 0, dl);
+    let rscr := borrow(scr);
+    let argv := sg_slice(rscr, 0, off);
+    let empty := buffer_new(0);
+    let rargv := borrow(argv);
+    let rempty := borrow(empty);
+    let rc := proc_run(rprog, rargv, rempty, 10000);
+    let _o := proc_stdout();
+    let _e := proc_stderr();
+    return rc
+}
+
+fn sg_replace_all(src: ref_buffer_i32, slen: i32, needle: ref_buffer_i32, repl: ref_buffer_i32, dst: mutref_buffer_i32, cap: i32) -> i32 {
+    let nlen := buffer_len(needle);
+    let rlen := buffer_len(repl);
+    mut pos := 0;
+    mut out := 0;
+    while pos < slen {
+        let hit := sg_find_sub(src, pos, slen, needle);
+        if hit < 0 {
+            let rem := slen - pos;
+            if out + rem > cap { return -1 }
+            out = sg_copy_range(dst, out, src, pos, rem);
+            return out
+        }
+        let chunk := hit - pos;
+        if out + chunk + rlen > cap { return -1 }
+        out = sg_copy_range(dst, out, src, pos, chunk);
+        out = sg_copy_range(dst, out, repl, 0, rlen);
+        pos = hit + nlen;
+    }
+    return out
+}
+
+fn sg_subst_one(src: ref_buffer_i32, key: own_buffer_i32, val: ref_buffer_i32, cap: i32) -> own_buffer_i32 {
+    let out := buffer_new(cap);
+    let mo := borrow_mut(out);
+    let rk := borrow(key);
+    let n := sg_replace_all(src, buffer_len(src), rk, val, mo, cap);
+    if n < 0 {
+        let emp := buffer_new(0);
+        return move(emp)
+    }
+    let rout := borrow(out);
+    let res := sg_slice(rout, 0, n);
+    return move(res)
+}
+
+fn sg_make_slug(src: ref_buffer_i32, start: i32, end: i32, dst: mutref_buffer_i32, pos: mutref_buffer_i32, cap: i32) -> i32 {
+    mut p := start;
+    mut prev_dash := true;
+    mut count := 0;
+    while p < end && count < 64 {
+        mut c := buffer_get(src, p);
+        if c >= 65 && c <= 90 { c = c + 32; }
+        if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) {
+            let _z := sg_append_byte(dst, pos, cap, c);
+            prev_dash = false;
+            count = count + 1;
+        } else {
+            if c != 96 && c != 42 && !prev_dash {
+                let _z := sg_append_byte(dst, pos, cap, 45);
+                prev_dash = true;
+                count = count + 1;
+            }
+        }
+        p = p + 1;
+    }
+    let cur := buffer_get(pos, 0);
+    if cur > 0 && buffer_get(dst, cur - 1) == 45 {
+        let _z := buffer_set(pos, 0, cur - 1);
+    }
+    if buffer_get(pos, 0) == 0 {
+        let t := bytes("muc");
+        let _z := sg_append_lit(dst, pos, cap, move(t));
+    }
+    return 0
+}
+
+fn sg_render_inline(src: ref_buffer_i32, start: i32, end: i32, dst: mutref_buffer_i32, pos: mutref_buffer_i32, cap: i32) -> i32 {
+    mut p := start;
+    while p < end {
+        let c := buffer_get(src, p);
+        if c == 96 {
+            mut q := p + 1;
+            while q < end && buffer_get(src, q) != 96 { q = q + 1; }
+            if q < end {
+                let t0 := bytes("<code>");
+                let _o := sg_append_lit(dst, pos, cap, move(t0));
+                let _b := sg_append_html_escaped(dst, pos, cap, src, p + 1, q - (p + 1));
+                let t1 := bytes("</code>");
+                let _c := sg_append_lit(dst, pos, cap, move(t1));
+                p = q + 1;
+            } else {
+                let _z := sg_append_escaped_byte(dst, pos, cap, c);
+                p = p + 1;
+            }
+        } else {
+            if c == 91 {
+                mut rb := p + 1;
+                while rb < end && buffer_get(src, rb) != 93 { rb = rb + 1; }
+                if rb + 2 < end && buffer_get(src, rb) == 93 && buffer_get(src, rb + 1) == 40 {
+                    mut rp := rb + 2;
+                    while rp < end && buffer_get(src, rp) != 41 { rp = rp + 1; }
+                    if rp < end {
+                        let t0 := bytes("<a href=\"");
+                        let _a0 := sg_append_lit(dst, pos, cap, move(t0));
+                        let _a1 := sg_append_html_escaped(dst, pos, cap, src, rb + 2, rp - (rb + 2));
+                        let t1 := bytes("\">");
+                        let _a2 := sg_append_lit(dst, pos, cap, move(t1));
+                        let _a3 := sg_render_inline(src, p + 1, rb, dst, pos, cap);
+                        let t2 := bytes("</a>");
+                        let _a4 := sg_append_lit(dst, pos, cap, move(t2));
+                        p = rp + 1;
+                    } else {
+                        let _z := sg_append_escaped_byte(dst, pos, cap, c);
+                        p = p + 1;
+                    }
+                } else {
+                    let _z := sg_append_escaped_byte(dst, pos, cap, c);
+                    p = p + 1;
+                }
+            } else {
+                if c == 42 && p + 1 < end && buffer_get(src, p + 1) == 42 {
+                    mut q := p + 2;
+                    mut found := false;
+                    while q + 1 < end && !found {
+                        if buffer_get(src, q) == 42 && buffer_get(src, q + 1) == 42 { found = true; }
+                        else { q = q + 1; }
+                    }
+                    if found && q > p + 2 {
+                        let t0 := bytes("<strong>");
+                        let _s0 := sg_append_lit(dst, pos, cap, move(t0));
+                        let _s1 := sg_render_inline(src, p + 2, q, dst, pos, cap);
+                        let t1 := bytes("</strong>");
+                        let _s2 := sg_append_lit(dst, pos, cap, move(t1));
+                        p = q + 2;
+                    } else {
+                        let _z := sg_append_escaped_byte(dst, pos, cap, c);
+                        p = p + 1;
+                    }
+                } else {
+                    if c == 42 {
+                        mut q := p + 1;
+                        while q < end && buffer_get(src, q) != 42 { q = q + 1; }
+                        if q < end && q > p + 1 {
+                            let t0 := bytes("<em>");
+                            let _e0 := sg_append_lit(dst, pos, cap, move(t0));
+                            let _e1 := sg_render_inline(src, p + 1, q, dst, pos, cap);
+                            let t1 := bytes("</em>");
+                            let _e2 := sg_append_lit(dst, pos, cap, move(t1));
+                            p = q + 1;
+                        } else {
+                            let _z := sg_append_escaped_byte(dst, pos, cap, c);
+                            p = p + 1;
+                        }
+                    } else {
+                        let _z := sg_append_escaped_byte(dst, pos, cap, c);
+                        p = p + 1;
+                    }
+                }
+            }
+        }
+    }
+    return 0
+}
+
+fn sg_is_hr(src: ref_buffer_i32, ls: i32, le: i32) -> bool {
+    let s := sg_trim_left(src, ls, le);
+    let e := sg_trim_right(src, s, le);
+    if e - s < 3 { return false }
+    mut i := s;
+    while i < e {
+        if buffer_get(src, i) != 45 { return false }
+        i = i + 1;
+    }
+    return true
+}
+
+fn sg_is_fence(src: ref_buffer_i32, ls: i32, le: i32) -> bool {
+    let s := sg_trim_left(src, ls, le);
+    if s + 3 > le { return false }
+    return buffer_get(src, s) == 96 && buffer_get(src, s + 1) == 96 && buffer_get(src, s + 2) == 96
+}
+
+fn sg_is_ul_line(src: ref_buffer_i32, ls: i32, le: i32) -> bool {
+    let s := sg_trim_left(src, ls, le);
+    if s + 2 > le { return false }
+    let c := buffer_get(src, s);
+    return (c == 45 || c == 42) && buffer_get(src, s + 1) == 32
+}
+
+fn sg_ol_content_start(src: ref_buffer_i32, ls: i32, le: i32) -> i32 {
+    mut p := sg_trim_left(src, ls, le);
+    let ds := p;
+    while p < le && buffer_get(src, p) >= 48 && buffer_get(src, p) <= 57 { p = p + 1; }
+    if p > ds && p + 1 < le && buffer_get(src, p) == 46 && buffer_get(src, p + 1) == 32 {
+        return p + 2
+    }
+    return -1
+}
+
+fn sg_is_table_sep(src: ref_buffer_i32, ls: i32, le: i32) -> bool {
+    let s := sg_trim_left(src, ls, le);
+    let e := sg_trim_right(src, s, le);
+    if e - s < 3 { return false }
+    mut dashes := 0;
+    mut i := s;
+    while i < e {
+        let c := buffer_get(src, i);
+        if c == 45 { dashes = dashes + 1; }
+        else {
+            if c != 124 && c != 58 && c != 32 && c != 9 { return false }
+        }
+        i = i + 1;
+    }
+    return dashes >= 2
+}
+
+fn sg_has_pipe(src: ref_buffer_i32, ls: i32, le: i32) -> bool {
+    mut i := ls;
+    while i < le {
+        if buffer_get(src, i) == 124 { return true }
+        i = i + 1;
+    }
+    return false
+}
+
+fn sg_parse_anchor(src: ref_buffer_i32, ls: i32, le: i32, id_dst: mutref_buffer_i32, id_pos: mutref_buffer_i32) -> i32 {
+    let s := sg_trim_left(src, ls, le);
+    let e := sg_trim_right(src, s, le);
+    let pfx := bytes("<a id=\"");
+    let rpfx := borrow(pfx);
+    if e - s < 14 || !sg_eq_range(src, s, rpfx, 0, 7) { return 0 }
+    mut q := s + 7;
+    while q < e && buffer_get(src, q) != 34 { q = q + 1; }
+    if q >= e { return 0 }
+    let _rp := buffer_set(id_pos, 0, 0);
+    let _cp := sg_append_range(id_dst, id_pos, 128, src, s + 7, q - (s + 7));
+    return 1
+}
+
+fn sg_render_table_row(src: ref_buffer_i32, ls: i32, le: i32, is_head: bool, col_num: mutref_buffer_i32, dst: mutref_buffer_i32, pos: mutref_buffer_i32, cap: i32) -> i32 {
+    let s0 := sg_trim_left(src, ls, le);
+    let e0 := sg_trim_right(src, s0, le);
+    mut p := s0;
+    mut end := e0;
+    if p < end && buffer_get(src, p) == 124 { p = p + 1; }
+    if end > p && buffer_get(src, end - 1) == 124 { end = end - 1; }
+
+    let t_tr0 := bytes("<tr>");
+    let _tr0 := sg_append_lit(dst, pos, cap, move(t_tr0));
+    mut col := 0;
+    while p <= end {
+        mut sep := p;
+        mut sep_done := false;
+        while sep < end && !sep_done {
+            if buffer_get(src, sep) == 92 && sep + 1 < end {
+                sep = sep + 2;
+            } else {
+                if buffer_get(src, sep) == 124 { sep_done = true; }
+                else { sep = sep + 1; }
+            }
+        }
+        let cs := sg_trim_left(src, p, sep);
+        let ce := sg_trim_right(src, cs, sep);
+        mut is_num := false;
+        if col < 16 && buffer_get(col_num, col) == 1 { is_num = true; }
+        if is_head {
+            if is_num { let t := bytes("<th class=\"num\">"); let _t := sg_append_lit(dst, pos, cap, move(t)); }
+            else { let t := bytes("<th>"); let _t := sg_append_lit(dst, pos, cap, move(t)); }
+            let _ri := sg_render_inline(src, cs, ce, dst, pos, cap);
+            let tc := bytes("</th>");
+            let _tc := sg_append_lit(dst, pos, cap, move(tc));
+        } else {
+            if is_num { let t := bytes("<td class=\"num\">"); let _t := sg_append_lit(dst, pos, cap, move(t)); }
+            else { let t := bytes("<td>"); let _t := sg_append_lit(dst, pos, cap, move(t)); }
+            let _ri := sg_render_inline(src, cs, ce, dst, pos, cap);
+            let tc := bytes("</td>");
+            let _tc := sg_append_lit(dst, pos, cap, move(tc));
+        }
+        col = col + 1;
+        if sep >= end { p = end + 1; }
+        else { p = sep + 1; }
+    }
+    let t_tr1 := bytes("</tr>");
+    let _tr1 := sg_append_lit(dst, pos, cap, move(t_tr1));
+    return 0
+}
+
+fn sg_parse_table_aligns(src: ref_buffer_i32, ls: i32, le: i32, col_num: mutref_buffer_i32) -> i32 {
+    mut k := 0;
+    while k < 16 { let _z := buffer_set(col_num, k, 0); k = k + 1; }
+    mut p := sg_trim_left(src, ls, le);
+    let end := sg_trim_right(src, p, le);
+    if p < end && buffer_get(src, p) == 124 { p = p + 1; }
+    mut col := 0;
+    while p < end && col < 16 {
+        mut sep := p;
+        while sep < end && buffer_get(src, sep) != 124 { sep = sep + 1; }
+        let cs := sg_trim_left(src, p, sep);
+        let ce := sg_trim_right(src, cs, sep);
+        if ce > cs && buffer_get(src, ce - 1) == 58 && buffer_get(src, cs) != 58 {
+            let _z := buffer_set(col_num, col, 1);
+        }
+        col = col + 1;
+        p = sep + 1;
+    }
+    return 0
+}
+
+fn sg_md_to_html(md: ref_buffer_i32, body_dst: mutref_buffer_i32, body_pos: mutref_buffer_i32, body_cap: i32, toc_dst: mutref_buffer_i32, toc_pos: mutref_buffer_i32, toc_cap: i32) -> i32 {
+    let n := buffer_len(md);
+    let _z0 := buffer_set(body_pos, 0, 0);
+    let _z1 := buffer_set(toc_pos, 0, 0);
+
+    let pending_id := buffer_new(128);
+    let m_pid := borrow_mut(pending_id);
+    let pid_pos := buffer_new(1);
+    let m_pid_pos := borrow_mut(pid_pos);
+    let _zp := buffer_set(m_pid_pos, 0, 0);
+
+    let slug_buf := buffer_new(128);
+    let m_slug := borrow_mut(slug_buf);
+    let slug_pos := buffer_new(1);
+    let m_spos := borrow_mut(slug_pos);
+
+    let col_num := buffer_new(16);
+    let m_cnum := borrow_mut(col_num);
+
+    mut i := 0;
+    while i < n {
+        mut le := i;
+        while le < n && buffer_get(md, le) != 10 { le = le + 1; }
+        mut cle := le;
+        if cle > i && buffer_get(md, cle - 1) == 13 { cle = cle - 1; }
+
+        let s := sg_trim_left(md, i, cle);
+        let e := sg_trim_right(md, s, cle);
+        if e <= s {
+            i = le + 1;
+        } else {
+            if sg_parse_anchor(md, i, cle, m_pid, m_pid_pos) == 1 {
+                i = le + 1;
+            } else {
+                if sg_is_fence(md, i, cle) {
+                    let tp0 := bytes("<pre><code>");
+                    let _p0 := sg_append_lit(body_dst, body_pos, body_cap, move(tp0));
+                    i = le + 1;
+                    mut first_ln := true;
+                    mut fence_done := false;
+                    while i < n && !fence_done {
+                        mut fle := i;
+                        while fle < n && buffer_get(md, fle) != 10 { fle = fle + 1; }
+                        mut fcle := fle;
+                        if fcle > i && buffer_get(md, fcle - 1) == 13 { fcle = fcle - 1; }
+                        if sg_is_fence(md, i, fcle) {
+                            i = fle + 1;
+                            fence_done = true;
+                        } else {
+                            if !first_ln { let _nl := sg_append_byte(body_dst, body_pos, body_cap, 10); }
+                            first_ln = false;
+                            let _esc := sg_append_html_escaped(body_dst, body_pos, body_cap, md, i, fcle - i);
+                            i = fle + 1;
+                        }
+                    }
+                    let tp1 := bytes("</code></pre>\n");
+                    let _p1 := sg_append_lit(body_dst, body_pos, body_cap, move(tp1));
+                } else {
+                    if sg_is_hr(md, i, cle) {
+                        let thr := bytes("<hr>\n");
+                        let _hr := sg_append_lit(body_dst, body_pos, body_cap, move(thr));
+                        i = le + 1;
+                    } else {
+                        if buffer_get(md, s) == 35 {
+                            mut lvl := 0;
+                            while s + lvl < e && buffer_get(md, s + lvl) == 35 && lvl < 3 { lvl = lvl + 1; }
+                            if s + lvl < e && buffer_get(md, s + lvl) == 32 {
+                                let ts := sg_trim_left(md, s + lvl + 1, e);
+                                let _sp := buffer_set(m_spos, 0, 0);
+                                let pid_n := buffer_get(m_pid_pos, 0);
+                                if pid_n > 0 {
+                                    let _cp := sg_append_mut(m_slug, m_spos, 128, m_pid, pid_n);
+                                    let _rst := buffer_set(m_pid_pos, 0, 0);
+                                } else {
+                                    let _mk := sg_make_slug(md, ts, e, m_slug, m_spos, 128);
+                                }
+                                let slen := buffer_get(m_spos, 0);
+                                if lvl == 1 { let th := bytes("<h1 id=\""); let _h := sg_append_lit(body_dst, body_pos, body_cap, move(th)); }
+                                else {
+                                    if lvl == 2 { let th := bytes("<h2 id=\""); let _h := sg_append_lit(body_dst, body_pos, body_cap, move(th)); }
+                                    else { let th := bytes("<h3 id=\""); let _h := sg_append_lit(body_dst, body_pos, body_cap, move(th)); }
+                                }
+                                let _id := sg_append_mut(body_dst, body_pos, body_cap, m_slug, slen);
+                                let tgt := bytes("\">");
+                                let _gt := sg_append_lit(body_dst, body_pos, body_cap, move(tgt));
+                                let _in := sg_render_inline(md, ts, e, body_dst, body_pos, body_cap);
+                                if lvl == 1 { let thc := bytes("</h1>\n"); let _hc := sg_append_lit(body_dst, body_pos, body_cap, move(thc)); }
+                                else {
+                                    if lvl == 2 {
+                                        let thc := bytes("</h2>\n");
+                                        let _hc := sg_append_lit(body_dst, body_pos, body_cap, move(thc));
+                                        let tt0 := bytes("<li><a href=\"#");
+                                        let _t0 := sg_append_lit(toc_dst, toc_pos, toc_cap, move(tt0));
+                                        let _t1 := sg_append_mut(toc_dst, toc_pos, toc_cap, m_slug, slen);
+                                        let tt2 := bytes("\">");
+                                        let _t2 := sg_append_lit(toc_dst, toc_pos, toc_cap, move(tt2));
+                                        let _t3 := sg_render_inline(md, ts, e, toc_dst, toc_pos, toc_cap);
+                                        let tt4 := bytes("</a></li>\n");
+                                        let _t4 := sg_append_lit(toc_dst, toc_pos, toc_cap, move(tt4));
+                                    } else {
+                                        let thc := bytes("</h3>\n");
+                                        let _hc := sg_append_lit(body_dst, body_pos, body_cap, move(thc));
+                                    }
+                                }
+                                i = le + 1;
+                            } else {
+                                let tp0 := bytes("<p>");
+                                let _p0 := sg_append_lit(body_dst, body_pos, body_cap, move(tp0));
+                                let _p1 := sg_render_inline(md, s, e, body_dst, body_pos, body_cap);
+                                let tp2 := bytes("</p>\n");
+                                let _p2 := sg_append_lit(body_dst, body_pos, body_cap, move(tp2));
+                                i = le + 1;
+                            }
+                        } else {
+                            if buffer_get(md, s) == 62 {
+                                let qs := sg_trim_left(md, s + 1, e);
+                                let tag_note := bytes("[!NOTE]");
+                                let rnote := borrow(tag_note);
+                                if e - qs >= 7 && sg_eq_range(md, qs, rnote, 0, 7) {
+                                    let tb0 := bytes("<blockquote class=\"alert-note\"><p><strong>Lưu ý:</strong> ");
+                                    let _b0 := sg_append_lit(body_dst, body_pos, body_cap, move(tb0));
+                                    let _b1 := sg_render_inline(md, sg_trim_left(md, qs + 7, e), e, body_dst, body_pos, body_cap);
+                                } else {
+                                    let tb0 := bytes("<blockquote><p>");
+                                    let _b0 := sg_append_lit(body_dst, body_pos, body_cap, move(tb0));
+                                    let _b1 := sg_render_inline(md, qs, e, body_dst, body_pos, body_cap);
+                                }
+                                i = le + 1;
+                                mut bq_done := false;
+                                while i < n && !bq_done {
+                                    mut ble := i;
+                                    while ble < n && buffer_get(md, ble) != 10 { ble = ble + 1; }
+                                    mut bcle := ble;
+                                    if bcle > i && buffer_get(md, bcle - 1) == 13 { bcle = bcle - 1; }
+                                    let bs := sg_trim_left(md, i, bcle);
+                                    let be := sg_trim_right(md, bs, bcle);
+                                    if be <= bs || buffer_get(md, bs) != 62 {
+                                        bq_done = true;
+                                    } else {
+                                        let _sp := sg_append_byte(body_dst, body_pos, body_cap, 32);
+                                        let _b2 := sg_render_inline(md, sg_trim_left(md, bs + 1, be), be, body_dst, body_pos, body_cap);
+                                        i = ble + 1;
+                                    }
+                                }
+                                let tbc := bytes("</p></blockquote>\n");
+                                let _bc := sg_append_lit(body_dst, body_pos, body_cap, move(tbc));
+                            } else {
+                                mut handled := false;
+                                if sg_has_pipe(md, s, e) && le + 1 < n {
+                                    mut nle := le + 1;
+                                    while nle < n && buffer_get(md, nle) != 10 { nle = nle + 1; }
+                                    mut ncle := nle;
+                                    if ncle > le + 1 && buffer_get(md, ncle - 1) == 13 { ncle = ncle - 1; }
+                                    if sg_is_table_sep(md, le + 1, ncle) {
+                                        handled = true;
+                                        let _pa := sg_parse_table_aligns(md, le + 1, ncle, m_cnum);
+                                        let tt0 := bytes("<table><thead>");
+                                        let _t0 := sg_append_lit(body_dst, body_pos, body_cap, move(tt0));
+                                        let _th := sg_render_table_row(md, s, e, true, m_cnum, body_dst, body_pos, body_cap);
+                                        let tt1 := bytes("</thead><tbody>");
+                                        let _t1 := sg_append_lit(body_dst, body_pos, body_cap, move(tt1));
+                                        i = nle + 1;
+                                        mut tbl_done := false;
+                                        while i < n && !tbl_done {
+                                            mut rle := i;
+                                            while rle < n && buffer_get(md, rle) != 10 { rle = rle + 1; }
+                                            mut rcle := rle;
+                                            if rcle > i && buffer_get(md, rcle - 1) == 13 { rcle = rcle - 1; }
+                                            let rs := sg_trim_left(md, i, rcle);
+                                            let re := sg_trim_right(md, rs, rcle);
+                                            if re <= rs || !sg_has_pipe(md, rs, re) {
+                                                tbl_done = true;
+                                            } else {
+                                                let _tr := sg_render_table_row(md, rs, re, false, m_cnum, body_dst, body_pos, body_cap);
+                                                i = rle + 1;
+                                            }
+                                        }
+                                        let tt2 := bytes("</tbody></table>\n");
+                                        let _t2 := sg_append_lit(body_dst, body_pos, body_cap, move(tt2));
+                                    }
+                                }
+                                if !handled {
+                                    if sg_is_ul_line(md, i, cle) {
+                                        let tu0 := bytes("<ul>");
+                                        let _u0 := sg_append_lit(body_dst, body_pos, body_cap, move(tu0));
+                                        mut ul_done := false;
+                                        while i < n && !ul_done {
+                                            mut ule := i;
+                                            while ule < n && buffer_get(md, ule) != 10 { ule = ule + 1; }
+                                            mut ucle := ule;
+                                            if ucle > i && buffer_get(md, ucle - 1) == 13 { ucle = ucle - 1; }
+                                            if !sg_is_ul_line(md, i, ucle) {
+                                                ul_done = true;
+                                            } else {
+                                                let us := sg_trim_left(md, i, ucle) + 2;
+                                                let ue := sg_trim_right(md, us, ucle);
+                                                let tl0 := bytes("<li>");
+                                                let _l0 := sg_append_lit(body_dst, body_pos, body_cap, move(tl0));
+                                                let _l1 := sg_render_inline(md, us, ue, body_dst, body_pos, body_cap);
+                                                let tl2 := bytes("</li>");
+                                                let _l2 := sg_append_lit(body_dst, body_pos, body_cap, move(tl2));
+                                                i = ule + 1;
+                                            }
+                                        }
+                                        let tu1 := bytes("</ul>\n");
+                                        let _u1 := sg_append_lit(body_dst, body_pos, body_cap, move(tu1));
+                                    } else {
+                                        if sg_ol_content_start(md, i, cle) >= 0 {
+                                            let to0 := bytes("<ol>");
+                                            let _o0 := sg_append_lit(body_dst, body_pos, body_cap, move(to0));
+                                            mut ol_done := false;
+                                            while i < n && !ol_done {
+                                                mut ole := i;
+                                                while ole < n && buffer_get(md, ole) != 10 { ole = ole + 1; }
+                                                mut ocle := ole;
+                                                if ocle > i && buffer_get(md, ocle - 1) == 13 { ocle = ocle - 1; }
+                                                let os := sg_ol_content_start(md, i, ocle);
+                                                if os < 0 {
+                                                    ol_done = true;
+                                                } else {
+                                                    let oe := sg_trim_right(md, os, ocle);
+                                                    let tl0 := bytes("<li>");
+                                                    let _l0 := sg_append_lit(body_dst, body_pos, body_cap, move(tl0));
+                                                    let _l1 := sg_render_inline(md, os, oe, body_dst, body_pos, body_cap);
+                                                    let tl2 := bytes("</li>");
+                                                    let _l2 := sg_append_lit(body_dst, body_pos, body_cap, move(tl2));
+                                                    i = ole + 1;
+                                                }
+                                            }
+                                            let to1 := bytes("</ol>\n");
+                                            let _o1 := sg_append_lit(body_dst, body_pos, body_cap, move(to1));
+                                        } else {
+                                            let tp0 := bytes("<p>");
+                                            let _p0 := sg_append_lit(body_dst, body_pos, body_cap, move(tp0));
+                                            mut first_p := true;
+                                            mut para_done := false;
+                                            while i < n && !para_done {
+                                                mut ple := i;
+                                                while ple < n && buffer_get(md, ple) != 10 { ple = ple + 1; }
+                                                mut pcle := ple;
+                                                if pcle > i && buffer_get(md, pcle - 1) == 13 { pcle = pcle - 1; }
+                                                let ps := sg_trim_left(md, i, pcle);
+                                                let pe := sg_trim_right(md, ps, pcle);
+                                                if pe <= ps || buffer_get(md, ps) == 35 || buffer_get(md, ps) == 62 || sg_is_fence(md, i, pcle) || sg_is_hr(md, i, pcle) || sg_is_ul_line(md, i, pcle) || sg_ol_content_start(md, i, pcle) >= 0 {
+                                                    para_done = true;
+                                                } else {
+                                                    if !first_p { let _sp := sg_append_byte(body_dst, body_pos, body_cap, 32); }
+                                                    first_p = false;
+                                                    let _pi := sg_render_inline(md, ps, pe, body_dst, body_pos, body_cap);
+                                                    i = ple + 1;
+                                                }
+                                            }
+                                            let tp1 := bytes("</p>\n");
+                                            let _p1 := sg_append_lit(body_dst, body_pos, body_cap, move(tp1));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return 0
+}
+
+fn sg_read_rel(src_dir: ref_buffer_i32, rel: own_buffer_i32) -> own_buffer_i32 {
+    let rrel := borrow(rel);
+    let p := sg_join_path(src_dir, rrel);
+    let rp := borrow(p);
+    if fs_exists(rp) != 1 {
+        let emp := buffer_new(0);
+        return move(emp)
+    }
+    let data := fs_read(rp);
+    return move(data)
+}
+
+fn sg_copy_asset(src_dir: ref_buffer_i32, out_dir: ref_buffer_i32, rel: own_buffer_i32) -> i32 {
+    let rr := borrow(rel);
+    let sp := sg_join_path(src_dir, rr);
+    let dp := sg_join_path(out_dir, rr);
+    let rsp := borrow(sp);
+    if fs_exists(rsp) != 1 { return 1 }
+    let data := fs_read(rsp);
+    let rdp := borrow(dp);
+    let rdata := borrow(data);
+    return fs_write(rdp, rdata)
+}
+
+fn sg_page_slug(idx: i32) -> own_buffer_i32 {
+    if idx == 0 { let b := bytes("cai-dat"); return move(b) }
+    if idx == 1 { let b := bytes("huong-dan"); return move(b) }
+    if idx == 2 { let b := bytes("dac-ta"); return move(b) }
+    if idx == 3 { let b := bytes("chuyen-doi-rust"); return move(b) }
+    let b := bytes("lo-trinh");
+    return move(b)
+}
+
+fn sg_page_title(idx: i32) -> own_buffer_i32 {
+    if idx == 0 { let b := bytes("Cài đặt (zekup)"); return move(b) }
+    if idx == 1 { let b := bytes("The Zek Book"); return move(b) }
+    if idx == 2 { let b := bytes("Đặc tả Ngôn ngữ"); return move(b) }
+    if idx == 3 { let b := bytes("Từ Rust sang Zek"); return move(b) }
+    let b := bytes("Lộ trình &amp; Benchmark");
+    return move(b)
+}
+
+fn sg_page_desc(idx: i32) -> own_buffer_i32 {
+    if idx == 0 { let b := bytes("Hướng dẫn cài đặt Zek và quản lý kênh phát hành qua zekup."); return move(b) }
+    if idx == 1 { let b := bytes("Giáo trình chính thức ngôn ngữ lập trình hệ thống Zek v1.0.0."); return move(b) }
+    if idx == 2 { let b := bytes("Đặc tả chính thức Zek Edition 2026: kiểu, NLL, trait, UB và FFI."); return move(b) }
+    if idx == 3 { let b := bytes("Bảng đối chiếu cú pháp và công cụ giúp lập trình viên Rust chuyển sang Zek."); return move(b) }
+    let b := bytes("Trạng thái 6 cổng G1-G6, kiểm định zekub 18/18 ca và số liệu benchmark thực đo.");
+    return move(b)
+}
+
+fn sg_build_nav(cur_idx: i32) -> own_buffer_i32 {
+    let buf := buffer_new(4096);
+    let mb := borrow_mut(buf);
+    let pos := buffer_new(1);
+    let mp := borrow_mut(pos);
+    let _z := buffer_set(mp, 0, 0);
+    mut idx := 0;
+    while idx < 5 {
+        let slug := sg_page_slug(idx);
+        let slen := buffer_len(slug);
+        let title := sg_page_title(idx);
+        let tlen := buffer_len(title);
+        let ta := bytes("<li><a href=\"../");
+        let _a := sg_append_lit(mb, mp, 4096, move(ta));
+        let rsl := borrow(slug);
+        let _b := sg_append_range(mb, mp, 4096, rsl, 0, slen);
+        if idx == cur_idx {
+            let tc := bytes("/\" aria-current=\"page\">");
+            let _c := sg_append_lit(mb, mp, 4096, move(tc));
+        } else {
+            let tc := bytes("/\">");
+            let _c := sg_append_lit(mb, mp, 4096, move(tc));
+        }
+        let rtl := borrow(title);
+        let _d := sg_append_range(mb, mp, 4096, rtl, 0, tlen);
+        let te := bytes("</a></li>\n");
+        let _e := sg_append_lit(mb, mp, 4096, move(te));
+        idx = idx + 1;
+    }
+    let rbuf := borrow(buf);
+    let res := sg_slice(rbuf, 0, buffer_get(pos, 0));
+    return move(res)
+}
+
+fn sg_build_pager(idx: i32, is_next: bool) -> own_buffer_i32 {
+    if !is_next && idx <= 0 { let b := bytes("<span></span>"); return move(b) }
+    if is_next && idx >= 4 { let b := bytes("<span></span>"); return move(b) }
+    mut target := idx - 1;
+    if is_next { target = idx + 1; }
+    let slug := sg_page_slug(target);
+    let slen := buffer_len(slug);
+    let title := sg_page_title(target);
+    let tlen := buffer_len(title);
+    let buf := buffer_new(1024);
+    let mb := borrow_mut(buf);
+    let pos := buffer_new(1);
+    let mp := borrow_mut(pos);
+    let _z := buffer_set(mp, 0, 0);
+    if is_next {
+        let ta := bytes("<a class=\"pager-link next\" href=\"../");
+        let _a := sg_append_lit(mb, mp, 1024, move(ta));
+    } else {
+        let ta := bytes("<a class=\"pager-link prev\" href=\"../");
+        let _a := sg_append_lit(mb, mp, 1024, move(ta));
+    }
+    let rsl := borrow(slug);
+    let _b := sg_append_range(mb, mp, 1024, rsl, 0, slen);
+    if is_next {
+        let tc := bytes("/\"><span class=\"pager-dir\">Trang tiếp</span><span class=\"pager-title\">");
+        let _c := sg_append_lit(mb, mp, 1024, move(tc));
+    } else {
+        let tc := bytes("/\"><span class=\"pager-dir\">Trang trước</span><span class=\"pager-title\">");
+        let _c := sg_append_lit(mb, mp, 1024, move(tc));
+    }
+    let rtl := borrow(title);
+    let _d := sg_append_range(mb, mp, 1024, rtl, 0, tlen);
+    let te := bytes("</span></a>");
+    let _e := sg_append_lit(mb, mp, 1024, move(te));
+    let rbuf := borrow(buf);
+    let res := sg_slice(rbuf, 0, buffer_get(pos, 0));
+    return move(res)
+}
+
+fn sg_render_shell(tpl: ref_buffer_i32, prefix: own_buffer_i32, ver: ref_buffer_i32) -> own_buffer_i32 {
+    let cap := 8192;
+    let kp := bytes("{{p}}");
+    let rpx := borrow(prefix);
+    let s1 := sg_subst_one(tpl, move(kp), rpx, cap);
+    let rs1 := borrow(s1);
+    let kv := bytes("{{version}}");
+    let s2 := sg_subst_one(rs1, move(kv), ver, cap);
+    return move(s2)
+}
+
+fn sg_build_doc_page(
+    idx: i32,
+    src_dir: ref_buffer_i32,
+    out_dir: ref_buffer_i32,
+    doc_tpl: ref_buffer_i32,
+    css: ref_buffer_i32,
+    hdr_tpl: ref_buffer_i32,
+    ftr_tpl: ref_buffer_i32,
+    ver: ref_buffer_i32
+) -> i32 {
+    let slug := sg_page_slug(idx);
+    let rslug := borrow(slug);
+    let cdir := bytes("content/");
+    let ext_md := bytes(".md");
+    let rcdir := borrow(cdir);
+    let p1 := sg_concat(rcdir, rslug);
+    let rp1 := borrow(p1);
+    let rext := borrow(ext_md);
+    let md_rel := sg_concat(rp1, rext);
+    let md := sg_read_rel(src_dir, move(md_rel));
+    if buffer_len(md) == 0 { return 1 }
+
+    let body_cap := 131072;
+    let body_buf := buffer_new(body_cap);
+    let body_pos := buffer_new(1);
+    let toc_cap := 16384;
+    let toc_buf := buffer_new(toc_cap);
+    let toc_pos := buffer_new(1);
+    let rmd := borrow(md);
+    let mbb := borrow_mut(body_buf);
+    let mbp := borrow_mut(body_pos);
+    let mtb := borrow_mut(toc_buf);
+    let mtp := borrow_mut(toc_pos);
+    let _cv := sg_md_to_html(rmd, mbb, mbp, body_cap, mtb, mtp, toc_cap);
+
+    let rbb := borrow(body_buf);
+    let rtb := borrow(toc_buf);
+    let body := sg_slice(rbb, 0, buffer_get(body_pos, 0));
+    let toc := sg_slice(rtb, 0, buffer_get(toc_pos, 0));
+    let nav := sg_build_nav(idx);
+    let prev := sg_build_pager(idx, false);
+    let next := sg_build_pager(idx, true);
+    let pfx_h := bytes("../");
+    let hdr := sg_render_shell(hdr_tpl, move(pfx_h), ver);
+    let pfx_f := bytes("../");
+    let ftr := sg_render_shell(ftr_tpl, move(pfx_f), ver);
+    let title := sg_page_title(idx);
+    let desc := sg_page_desc(idx);
+
+    let cap := 262144;
+    let k0 := bytes("{{title}}");
+    let rt0 := borrow(title);
+    let r0 := sg_subst_one(doc_tpl, move(k0), rt0, cap);
+
+    let k1 := bytes("{{description}}");
+    let rd1 := borrow(desc);
+    let rr0 := borrow(r0);
+    let r1 := sg_subst_one(rr0, move(k1), rd1, cap);
+
+    let k2 := bytes("{{version}}");
+    let rr1 := borrow(r1);
+    let r2 := sg_subst_one(rr1, move(k2), ver, cap);
+
+    let pfx_up := bytes("../");
+    let rp_up := borrow(pfx_up);
+    let k3 := bytes("{{p}}");
+    let rr2 := borrow(r2);
+    let r3 := sg_subst_one(rr2, move(k3), rp_up, cap);
+
+    let k4 := bytes("{{css}}");
+    let rr3 := borrow(r3);
+    let r4 := sg_subst_one(rr3, move(k4), css, cap);
+
+    let k5 := bytes("{{header}}");
+    let rhdr := borrow(hdr);
+    let rr4 := borrow(r4);
+    let r5 := sg_subst_one(rr4, move(k5), rhdr, cap);
+
+    let k6 := bytes("{{footer}}");
+    let rftr := borrow(ftr);
+    let rr5 := borrow(r5);
+    let r6 := sg_subst_one(rr5, move(k6), rftr, cap);
+
+    let k7 := bytes("{{nav}}");
+    let rnav := borrow(nav);
+    let rr6 := borrow(r6);
+    let r7 := sg_subst_one(rr6, move(k7), rnav, cap);
+
+    let k8 := bytes("{{toc}}");
+    let rtoc := borrow(toc);
+    let rr7 := borrow(r7);
+    let r8 := sg_subst_one(rr7, move(k8), rtoc, cap);
+
+    let k9 := bytes("{{prev}}");
+    let rprev := borrow(prev);
+    let rr8 := borrow(r8);
+    let r9 := sg_subst_one(rr8, move(k9), rprev, cap);
+
+    let k10 := bytes("{{next}}");
+    let rnext := borrow(next);
+    let rr9 := borrow(r9);
+    let r10 := sg_subst_one(rr9, move(k10), rnext, cap);
+
+    let k11 := bytes("{{body}}");
+    let rbody := borrow(body);
+    let rr10 := borrow(r10);
+    let final_html := sg_subst_one(rr10, move(k11), rbody, cap);
+    if buffer_len(final_html) == 0 { return 1 }
+
+    let page_dir := sg_join_path(out_dir, rslug);
+    let rpd := borrow(page_dir);
+    if sg_mkdir_p(rpd) != 0 { return 1 }
+    let idx_name := bytes("index.html");
+    let r_idx := borrow(idx_name);
+    let out_file := sg_join_path(rpd, r_idx);
+    let rof := borrow(out_file);
+    let rfh := borrow(final_html);
+    return fs_write(rof, rfh)
+}
+
+fn main() -> i32 {
+    let k_src := bytes("ZEK_SITE_SRC");
+    let d_src := bytes(".");
+    let src_dir := sg_env_default(move(k_src), move(d_src));
+
+    let k_out := bytes("ZEK_SITE_OUT");
+    let d_out := bytes("dist");
+    let out_dir := sg_env_default(move(k_out), move(d_out));
+
+    let rsrc := borrow(src_dir);
+    let rout := borrow(out_dir);
+    if sg_mkdir_p(rout) != 0 {
+        let m := bytes("sitegen: khong the tao thu muc dich\n");
+        let _e := sg_emit_lit(move(m));
+        return 1
+    }
+
+    let ver := bytes("1.0.0");
+    let rver := borrow(ver);
+
+    let p_css := bytes("templates/styles.css");
+    let p_hdr := bytes("templates/header.html");
+    let p_ftr := bytes("templates/footer.html");
+    let p_idx := bytes("templates/index.html");
+    let p_doc := bytes("templates/doc.html");
+    let p_nf := bytes("templates/404.html");
+
+    let css := sg_read_rel(rsrc, move(p_css));
+    let hdr_tpl := sg_read_rel(rsrc, move(p_hdr));
+    let ftr_tpl := sg_read_rel(rsrc, move(p_ftr));
+    let idx_tpl := sg_read_rel(rsrc, move(p_idx));
+    let doc_tpl := sg_read_rel(rsrc, move(p_doc));
+    let nf_tpl := sg_read_rel(rsrc, move(p_nf));
+    if buffer_len(css) == 0 || buffer_len(idx_tpl) == 0 || buffer_len(doc_tpl) == 0 {
+        let m := bytes("sitegen: thieu tep mau trong templates/\n");
+        let _e := sg_emit_lit(move(m));
+        return 1
+    }
+
+    let rcss := borrow(css);
+    let rhdr_tpl := borrow(hdr_tpl);
+    let rftr_tpl := borrow(ftr_tpl);
+
+    let e0 := bytes("");
+    let hdr_root := sg_render_shell(rhdr_tpl, move(e0), rver);
+    let e1 := bytes("");
+    let ftr_root := sg_render_shell(rftr_tpl, move(e1), rver);
+    let cap_idx := 131072;
+
+    let r_idx_tpl := borrow(idx_tpl);
+    let kv0 := bytes("{{version}}");
+    let i0 := sg_subst_one(r_idx_tpl, move(kv0), rver, cap_idx);
+
+    let ri0 := borrow(i0);
+    let kc0 := bytes("{{css}}");
+    let i1 := sg_subst_one(ri0, move(kc0), rcss, cap_idx);
+
+    let ri1 := borrow(i1);
+    let kh0 := bytes("{{header}}");
+    let rh0 := borrow(hdr_root);
+    let i2 := sg_subst_one(ri1, move(kh0), rh0, cap_idx);
+
+    let ri2 := borrow(i2);
+    let kf0 := bytes("{{footer}}");
+    let rf0 := borrow(ftr_root);
+    let idx_html := sg_subst_one(ri2, move(kf0), rf0, cap_idx);
+
+    let idx_name := bytes("index.html");
+    let r_idx_name := borrow(idx_name);
+    let idx_out := sg_join_path(rout, r_idx_name);
+    let r_idx_out := borrow(idx_out);
+    let r_idx_html := borrow(idx_html);
+    if fs_write(r_idx_out, r_idx_html) != 0 {
+        let m := bytes("sitegen: loi ghi index.html\n");
+        let _e := sg_emit_lit(move(m));
+        return 1
+    }
+
+    let s_root0 := bytes("/");
+    let hdr_404 := sg_render_shell(rhdr_tpl, move(s_root0), rver);
+    let s_root1 := bytes("/");
+    let ftr_404 := sg_render_shell(rftr_tpl, move(s_root1), rver);
+
+    let r_nf_tpl := borrow(nf_tpl);
+    let kc1 := bytes("{{css}}");
+    let n0 := sg_subst_one(r_nf_tpl, move(kc1), rcss, 65536);
+
+    let rn0 := borrow(n0);
+    let kh1 := bytes("{{header}}");
+    let rh1 := borrow(hdr_404);
+    let n1 := sg_subst_one(rn0, move(kh1), rh1, 65536);
+
+    let rn1 := borrow(n1);
+    let kf1 := bytes("{{footer}}");
+    let rf1 := borrow(ftr_404);
+    let nf_html := sg_subst_one(rn1, move(kf1), rf1, 65536);
+
+    let nf_name := bytes("404.html");
+    let r_nf_name := borrow(nf_name);
+    let nf_out := sg_join_path(rout, r_nf_name);
+    let r_nf_out := borrow(nf_out);
+    let r_nf_html := borrow(nf_html);
+    if fs_write(r_nf_out, r_nf_html) != 0 {
+        let m := bytes("sitegen: loi ghi 404.html\n");
+        let _e := sg_emit_lit(move(m));
+        return 1
+    }
+
+    let r_doc_tpl := borrow(doc_tpl);
+    mut page_i := 0;
+    while page_i < 5 {
+        if sg_build_doc_page(page_i, rsrc, rout, r_doc_tpl, rcss, rhdr_tpl, rftr_tpl, rver) != 0 {
+            let m := bytes("sitegen: loi dung trang tai lieu\n");
+            let _e := sg_emit_lit(move(m));
+            return 1
+        }
+        page_i = page_i + 1;
+    }
+
+    let a0 := bytes("logo.svg");
+    if sg_copy_asset(rsrc, rout, move(a0)) != 0 { return 1 }
+    let a1 := bytes("site.js");
+    if sg_copy_asset(rsrc, rout, move(a1)) != 0 { return 1 }
+    let a2 := bytes("install.sh");
+    if sg_copy_asset(rsrc, rout, move(a2)) != 0 { return 1 }
+    let a3 := bytes("install.ps1");
+    if sg_copy_asset(rsrc, rout, move(a3)) != 0 { return 1 }
+    let a4 := bytes("_headers");
+    if sg_copy_asset(rsrc, rout, move(a4)) != 0 { return 1 }
+    let a5 := bytes("_redirects");
+    if sg_copy_asset(rsrc, rout, move(a5)) != 0 { return 1 }
+    let a6 := bytes("robots.txt");
+    if sg_copy_asset(rsrc, rout, move(a6)) != 0 { return 1 }
+
+    let m_ok := bytes("sitegen: da dung thanh cong 14 tep -> ");
+    let _ok0 := sg_emit_lit(move(m_ok));
+    let _ok1 := sg_emit_buf(rout, 0, buffer_len(out_dir));
+    let _ok2 := output_byte(10);
+    return 0
+}
